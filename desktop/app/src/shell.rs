@@ -49,9 +49,15 @@ pub fn shell(app: &AppHandle) -> Arc<Shell> {
 
 pub fn run(core: Arc<Core>) {
     let launched = std::time::Instant::now();
-    let app = tauri::Builder::default()
-        // Registered first, so a second launch hands over before it builds anything.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| focus_main(app)))
+    let mut builder = tauri::Builder::default();
+    // Registered first, so a second launch hands over before it builds anything.
+    // Release only: the lock is per app identifier, so a dev build would hand
+    // over to an installed release and exit without a word. Dev data dirs
+    // already keep two dev builds apart.
+    if !cfg!(debug_assertions) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| focus_main(app)));
+    }
+    let app = builder
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![crate::bridge::api, crate::bridge::dev_eval_result])
         .setup(move |app| {

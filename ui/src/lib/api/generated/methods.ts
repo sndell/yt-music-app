@@ -44,6 +44,8 @@ export interface ApiMethods {
   get_playlist_all_tracks: { params: [playlistId: string]; response: { tracks: Track[] } };
   /** Every track of a playlist, for a true shuffle. */
   get_playlist_shuffle_tracks: { params: [playlistId: string]; response: { tracks: Track[] } };
+  /** YouTube's own shuffle of a playlist: a random opener and about fifty songs after it, from one request. */
+  get_playlist_shuffle_opener: { params: [playlistId: string]; response: Pick<WatchPlaylist, "tracks"> };
   /** Fetch an album by browse id. */
   get_album: { params: [browseId: string, forceRefresh?: boolean]; response: AlbumDetails };
   /** Fetch an artist page: header plus songs, releases, videos, and related artists. */

@@ -73,6 +73,7 @@ export const PyBridge = {
   getPlaylistPage: (playlistId: string, pageToken: string) => callPython("get_playlist_page", playlistId, pageToken),
   /** Every track of a playlist, for a true shuffle. */
   getPlaylistShuffleTracks: (playlistId: string) => callPython("get_playlist_shuffle_tracks", playlistId),
+  getPlaylistShuffleOpener: (playlistId: string) => callPython("get_playlist_shuffle_opener", playlistId),
   /** Fetch all playlists from the user's YouTube Music library. */
   getPlaylists: (forceRefresh: boolean = false) => callPython("get_playlists", forceRefresh),
   /** Whether the always-on-top player is open, pinned or collapsed. */

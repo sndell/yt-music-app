@@ -7,6 +7,7 @@ import { musicVideoId } from "../lib/musicVideo";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   shuffleCopy,
+  orderByIds,
   secureRandomIndex,
   splitAtIndex,
   restoreUpcoming,
@@ -715,17 +716,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
 
       const result = await PyBridge.shuffleTracks(rest.map((track) => track.videoId));
       if (!result.success || !Array.isArray(result.data)) return null;
-      const pools = new Map<string, Track[]>();
-      for (const track of rest) {
-        const pool = pools.get(track.videoId);
-        if (pool) pool.push(track);
-        else pools.set(track.videoId, [track]);
-      }
-      const shuffled = result.data
-        .map((videoId) => pools.get(videoId)?.shift())
-        .filter((track): track is Track => Boolean(track));
-      const leftover = [...pools.values()].flat();
-      return [opener, ...shuffled, ...leftover].map(trackToWatchTrack);
+      return [opener, ...orderByIds(rest, result.data)].map(trackToWatchTrack);
     },
     [],
   );
@@ -819,12 +810,14 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
   /**
    * True-shuffle a playlist.
    *
-   * The order has to cover the whole playlist, so the list is read first, from
-   * the cache when it already holds every page and from YouTube once when it
-   * does not. Nothing starts until that read and the shuffle have both landed:
-   * the queue panel shows a loader meanwhile, rather than a first page that is
-   * about to be replaced. Picking the opener out of the whole list is also what
-   * keeps the opening song from always coming from the cached first page.
+   * The order has to cover the whole playlist, and reading a big one page by
+   * page takes seconds (about ten for 1,700 songs). So two requests go out at
+   * once. When the cache already holds every page, that answer wins and the
+   * whole order is drawn at once, as before. Otherwise YouTube's own shuffle
+   * answers in under a second with a random song from anywhere in the list,
+   * which starts playing; when the whole list lands, everything after the
+   * songs already played (and anything the user queued meanwhile) is replaced
+   * with a uniform permutation of the rest.
    */
   const trueShufflePlaylist = useCallback(
     async (playlistId: string) => {
@@ -834,16 +827,61 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       const generation = playGenerationRef.current;
       setShufflePending(true);
       setQueueOpen(true);
+      const superseded = (since: number) => request !== shuffleRequestRef.current || playGenerationRef.current !== since;
+      const playableOf = (tracks: Track[] | undefined) =>
+        (Array.isArray(tracks) ? tracks : []).filter((track) => track.videoId && track.isAvailable);
+
+      const whole = PyBridge.getPlaylistShuffleTracks(playlistId);
+      const quick = PyBridge.getPlaylistShuffleOpener(playlistId);
       try {
-        const result = await PyBridge.getPlaylistShuffleTracks(playlistId);
-        if (request !== shuffleRequestRef.current || playGenerationRef.current !== generation) return;
-        const tracks = result.success && Array.isArray(result.data?.tracks) ? result.data.tracks : [];
-        const playable = tracks.filter((track) => track.videoId && track.isAvailable);
+        const first = await Promise.race([
+          whole.then((result) => ({ kind: "whole" as const, result })),
+          quick.then((result) => ({ kind: "quick" as const, result })),
+        ]);
+        if (superseded(generation)) return;
+
+        if (first.kind === "quick") {
+          const provisional = first.result.success
+            ? (first.result.data?.tracks ?? []).filter((track) => track.videoId)
+            : [];
+          if (provisional.length > 0) {
+            startShuffledQueue(provisional);
+            if (shuffleRequestRef.current === request) setShufflePending(false);
+            const started = playGenerationRef.current;
+            const result = await whole;
+            if (superseded(started) || !result.success) return;
+            const playable = playableOf(result.data?.tracks);
+            if (playable.length === 0) return;
+
+            const provisionalIds = new Set(provisional.map((track) => track.videoId));
+            const pending = (queue: WatchTrack[], index: number) => ({
+              kept: queue.slice(0, index + 1),
+              added: queue.slice(index + 1).filter((track) => !provisionalIds.has(track.videoId)),
+            });
+            const before = pending(queueRef.current, currentQueueIndexRef.current);
+            const taken = new Set([...before.kept, ...before.added].map((track) => track.videoId));
+            const rest = playable.filter((track) => !taken.has(track.videoId));
+            const shuffled = await PyBridge.shuffleTracks(rest.map((track) => track.videoId));
+            if (superseded(started) || !shuffled.success || !Array.isArray(shuffled.data)) return;
+
+            // Read the queue again: a skip during the shuffle call moved the index.
+            const { kept, added } = pending(queueRef.current, currentQueueIndexRef.current);
+            const ordered = [...kept, ...added, ...orderByIds(rest, shuffled.data).map(trackToWatchTrack)];
+            queueRef.current = ordered;
+            knownVideoIdsRef.current = new Set(ordered.map((track) => track.videoId));
+            setQueue(ordered);
+            return;
+          }
+        }
+
+        const result = first.kind === "whole" ? first.result : await whole;
+        if (superseded(generation)) return;
+        const playable = playableOf(result.success ? result.data?.tracks : []);
         if (playable.length === 0) return;
 
         const opener = playable[secureRandomIndex(playable.length)];
         const ordered = await shuffledOrder(opener.videoId, playable);
-        if (!ordered || request !== shuffleRequestRef.current || playGenerationRef.current !== generation) return;
+        if (!ordered || superseded(generation)) return;
         startShuffledQueue(ordered);
       } finally {
         if (shuffleRequestRef.current === request) setShufflePending(false);

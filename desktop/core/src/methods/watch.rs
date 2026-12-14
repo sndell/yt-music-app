@@ -122,6 +122,26 @@ pub async fn get_watch_playlist(c: &Arc<Core>, video_id: Option<String>, playlis
     Ok(json!({ "tracks": tracks, "playlistId": queue_id, "lyrics": lyrics, "related": related }))
 }
 
+/// YouTube's own shuffle of a playlist: one `next` request that answers with a
+/// random song from anywhere in the list and about fifty more after it. A true
+/// shuffle plays from this while the whole list is still being read page by
+/// page (about ten seconds for 1,700 songs), then swaps in its own order.
+/// Records no play, because the true shuffle already counted this one.
+pub async fn get_playlist_shuffle_opener(c: &Arc<Core>, playlist_id: &str) -> Result<Value> {
+    if playlist_id.is_empty() {
+        bail!("A playlist id is required");
+    }
+    session::require(c).await?;
+    let (body, _) = watch_body(None, Some(playlist_id), false, true)?;
+    let response = c.client.post("next", body).await?;
+    let tracks = w::watch_next_renderer(&response)
+        .and_then(w::playlist_panel)
+        .map(|panel| w::parse_watch_tracks(n::arr(panel.get("contents"))))
+        .unwrap_or_default();
+    log::info!("Shuffle opener for '{playlist_id}': {} tracks", tracks.len());
+    Ok(json!({ "tracks": tracks }))
+}
+
 /// Keep the playing song's like state and year from a `next` answer the
 /// queue already paid for, so the player's song-info read is a memo hit.
 fn remember_song_info(c: &Arc<Core>, response: &Value, video_id: &str) {

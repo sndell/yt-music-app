@@ -143,6 +143,7 @@ impl Core {
 
             // Watch, songs and lyrics
             "get_watch_playlist" => watch::get_watch_playlist(c, a.opt_str(0), a.opt_str(1), a.flag(2), a.flag(3)).await?,
+            "get_playlist_shuffle_opener" => watch::get_playlist_shuffle_opener(c, &a.str(0)?).await?,
             "get_queue_tuner" => watch::get_queue_tuner(c, &a.str(0)?).await?,
             "get_song_info" => watch::get_song_info(c, &a.str(0)?).await?,
             "rate_song" => watch::rate_song(c, &a.str(0)?, &a.str(1)?).await?,

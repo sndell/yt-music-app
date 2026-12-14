@@ -107,6 +107,22 @@ export const secureRandomIndex = (max: number): number => {
   return value % max;
 };
 
+/**
+ * Put `tracks` in the order of `ids` (a shuffle drawn in Rust). A playlist can
+ * hold one song twice, so each id takes the next unused copy; anything the
+ * order missed goes last rather than being dropped.
+ */
+export const orderByIds = <T extends { videoId: string }>(tracks: T[], ids: string[]): T[] => {
+  const pools = new Map<string, T[]>();
+  for (const track of tracks) {
+    const pool = pools.get(track.videoId);
+    if (pool) pool.push(track);
+    else pools.set(track.videoId, [track]);
+  }
+  const ordered = ids.map((id) => pools.get(id)?.shift()).filter((track): track is T => Boolean(track));
+  return [...ordered, ...[...pools.values()].flat()];
+};
+
 export const splitAtIndex = (tracks: WatchTrack[], index: number) => {
   const splitAt = index < 0 ? 0 : index + 1;
   return {
