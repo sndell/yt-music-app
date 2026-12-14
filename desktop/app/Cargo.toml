@@ -1,0 +1,23 @@
+[package]
+name = "ytmusic"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ytm-core = { path = "../core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+simplelog = "0.12"
+souvlaki = "0.8"
+discord-rich-presence = "0.2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
