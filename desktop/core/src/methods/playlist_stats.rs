@@ -83,7 +83,11 @@ pub fn record(playlist_id: &str, kind: &str) {
 pub fn forget(playlist_id: &str) {
     let _guard = LOCK.lock();
     let mut stats = load();
-    let changed = stats.values_mut().fold(false, |changed, entries| entries.remove(playlist_id).is_some() || changed);
+    // Every entry must lose the playlist, so no short-circuiting `any`.
+    let mut changed = false;
+    for entries in stats.values_mut() {
+        changed |= entries.remove(playlist_id).is_some();
+    }
     if changed {
         save(&stats);
     }

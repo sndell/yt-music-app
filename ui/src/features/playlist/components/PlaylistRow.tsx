@@ -83,7 +83,7 @@ export const PlaylistRow = memo(({
 
   const artists = track.artists.map((artist, artistIndex) => (
     <span key={`${artist.id}-${artist.name}-${artistIndex}`} className="inline-flex min-w-0 items-center">
-      {artistIndex > 0 && <span className="text-primary-dark/60">, </span>}
+      {artistIndex > 0 && <span className="whitespace-pre text-primary-dark/60">, </span>}
       {artist.id ? (
         <Link
           href={`/artist/${artist.id}`}

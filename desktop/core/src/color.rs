@@ -102,7 +102,7 @@ fn palette(bytes: &[u8], count: usize) -> Vec<((u8, u8, u8), u32)> {
     }
     let boxes: Vec<VBox> = open.into_iter().chain(done).collect();
     let mut out: Vec<_> = boxes.iter().filter_map(|b| b.average(&histo)).collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|swatch| std::cmp::Reverse(swatch.1));
     out
 }
 

@@ -25,7 +25,9 @@ pub const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling";
 
 pub fn webview_dir() -> PathBuf {
-    ytm_core::paths::data_dir().join("webview")
+    // The folder the Python build used, so an upgrade keeps its Google
+    // session and the silent sign-in refresh works on the first launch.
+    ytm_core::paths::data_dir().join("webview-data")
 }
 
 pub struct Shell {

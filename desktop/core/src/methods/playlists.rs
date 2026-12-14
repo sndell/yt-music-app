@@ -417,7 +417,7 @@ pub async fn remove_playlist_videos(c: &Arc<Core>, id: &str, video_ids: Vec<Stri
                 .iter()
                 .filter(|t| t.get("videoId").and_then(Value::as_str) == Some(video.as_str()))
                 .filter_map(|t| t.get("setVideoId").and_then(Value::as_str).filter(|s| !s.is_empty()))
-                .last()
+                .next_back()
                 .map(str::to_string);
             if let Some(set) = last {
                 known.insert(video, set);

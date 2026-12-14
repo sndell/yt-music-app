@@ -69,6 +69,21 @@ impl Core {
     }
 
     pub async fn call(self: &Arc<Self>, method: &str, args: Vec<Value>) -> Result<Value> {
+        let args = args
+            .into_iter()
+            .map(|v| match v {
+                // The page hands covers back (colour reads, inlining) as the
+                // local addresses it was given.
+                Value::String(s) => Value::String(self.proxy.original_url(&s)),
+                other => other,
+            })
+            .collect();
+        let mut value = self.dispatch(method, args).await?;
+        self.proxy.localize_images(&mut value);
+        Ok(value)
+    }
+
+    async fn dispatch(self: &Arc<Self>, method: &str, args: Vec<Value>) -> Result<Value> {
         let a = Args(args);
         let c = self;
         use methods::*;

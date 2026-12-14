@@ -46,6 +46,18 @@ fn bool_arg(args: &[Value], i: usize) -> bool {
 
 pub async fn call(app: &AppHandle, method: &str, args: Vec<Value>) -> Result<Value> {
     let shell = shell::shell(app);
+    // Covers reach the page as local cache addresses; Discord and the Windows
+    // media overlay need the public URL behind them.
+    let args: Vec<Value> = if matches!(method, "update_media_controls" | "update_discord_presence") {
+        args.into_iter()
+            .map(|v| match v {
+                Value::String(s) => Value::String(shell.core.proxy.original_url(&s)),
+                other => other,
+            })
+            .collect()
+    } else {
+        args
+    };
     Ok(match method {
         "update_media_controls" => {
             let title = str_arg(&args, 0);

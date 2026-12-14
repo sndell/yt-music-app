@@ -20,7 +20,7 @@ fn main() {
         ytm_core::updates::VERSION,
         ytm_core::paths::data_dir().display()
     );
-    // TODO(updates): call `ytm_core::updates::cleanup_old_exe();` here once the core exposes it.
+    ytm_core::updates::cleanup_old_exe();
     let core = ytm_core::Core::new(cfg!(not(debug_assertions)));
     shell::run(core);
 }

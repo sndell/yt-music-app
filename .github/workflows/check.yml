@@ -25,11 +25,15 @@ jobs:
         working-directory: ui
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.13"
+          components: clippy
 
-      # checks.py is stdlib only, so the job needs no app venv and never
-      # touches the signed-in account.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      # The contract test and the unit tests read files only, so the job needs
+      # no sign-in and never touches an account.
       - name: check
         run: pwsh -File check.ps1

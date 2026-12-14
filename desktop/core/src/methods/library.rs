@@ -51,6 +51,7 @@ async fn read_all(c: &Arc<Core>, browse_id: &str, renderer: &str, limit: usize, 
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn cached_list(c: &Arc<Core>, family: &Family, key: &str, force: bool, browse_id: &str, renderer: &str, limit: usize, parse_rows: fn(&[Value]) -> Vec<Value>) -> Result<Value> {
     c.cached(family, "all", force, || async {
         session::require(c).await?;

@@ -1,12 +1,20 @@
 # The one command that proves the surfaces agree. Run it before a commit; the
-# same script runs in CI and before PyInstaller.
+# same script runs in CI and before a release build.
 #
-# Live editor windows keep the previous version of this file; restart the
-# window to pick up a Python change.
+# The contract test (desktop/core/tests/contract.rs) checks that every method
+# the page calls has a Rust handler and every event Rust pushes is declared.
+# It reads files only, so it never touches the signed-in account.
 $ErrorActionPreference = "Continue"
 
-& python "$PSScriptRoot\app\dev\checks.py"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Push-Location "$PSScriptRoot\desktop"
+try {
+    & cargo test -p ytm-core --quiet
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & cargo clippy --workspace --quiet -- -D warnings
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
 
 Push-Location "$PSScriptRoot\ui"
 try {

@@ -30,7 +30,7 @@ url = "2"
 urlencoding = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query"] }
 futures-util = "0.3"
 bytes = "1"
 simplelog = "0.12"

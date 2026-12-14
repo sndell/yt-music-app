@@ -1,4 +1,4 @@
-# Client for the dev control surface of a running debug build (desktop\dev.ps1).
+﻿# Client for the dev control surface of a running debug build (desktop\dev.ps1).
 #
 #   .\desktop\devctl.ps1 health
 #   .\desktop\devctl.ps1 call get_volume
@@ -32,16 +32,24 @@ if (-not (Test-Path $discovery)) {
 $info = Get-Content $discovery -Raw | ConvertFrom-Json
 $base = "http://127.0.0.1:$($info.port)"
 
+# axum answers `application/json` with no charset, which Windows PowerShell's
+# Invoke-RestMethod decodes as Latin-1 ("Â¿" for "¿"). Decode the bytes as UTF-8.
+function Invoke-Dev([string]$Path, [byte[]]$Body, [int]$Timeout = 60) {
+    $params = @{ Uri = "$base$Path"; TimeoutSec = $Timeout; UseBasicParsing = $true }
+    if ($Body) { $params.Method = "Post"; $params.Body = $Body; $params.ContentType = "application/json; charset=utf-8" }
+    $response = Invoke-WebRequest @params
+    [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
+}
+
 function Send-Json([string]$Path, $Body) {
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 50 -Compress))
-    Invoke-RestMethod -Method Post -Uri "$base$Path" -Body $bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 60
+    Invoke-Dev $Path ([System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 50 -Compress)))
 }
 
 try {
     switch ($Command) {
-        "health" { $result = Invoke-RestMethod -Uri "$base/health" -TimeoutSec 10 }
+        "health" { $result = Invoke-Dev "/health" $null 10 }
         "logs" {
-            $result = Invoke-RestMethod -Uri "$base/logs?limit=$Limit" -TimeoutSec 10
+            $result = Invoke-Dev "/logs?limit=$Limit" $null 10
             $result.lines
             return
         }
@@ -55,7 +63,7 @@ try {
                 $rawArgs = if ($Json.TrimStart().StartsWith("[")) { $Json } else { "[$Json]" }
             }
             $body = '{"method":' + ($Target | ConvertTo-Json) + ',"args":' + $rawArgs + '}'
-            $result = Invoke-RestMethod -Method Post -Uri "$base/call" -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -ContentType "application/json; charset=utf-8" -TimeoutSec 60
+            $result = Invoke-Dev "/call" ([System.Text.Encoding]::UTF8.GetBytes($body))
         }
         "eval" {
             if (-not $Target) { throw "eval needs a script" }
