@@ -102,6 +102,7 @@ const buildFor = (source: HTMLAudioElement) => {
   const adopted = (source as unknown as Record<string, Graph | undefined>)[GRAPH_KEY];
   if (adopted) {
     graphs.set(source, adopted);
+    apply();
     return;
   }
   const ctx = new AudioContext({ latencyHint: "playback" });
@@ -136,6 +137,8 @@ const buildFor = (source: HTMLAudioElement) => {
   const graph = { context: ctx, preamp, bass, treble, bands };
   (source as unknown as Record<string, Graph>)[GRAPH_KEY] = graph;
   graphs.set(source, graph);
+  // A new graph starts flat; it has to hear the curve before the next change.
+  apply();
 };
 
 /**

@@ -16,6 +16,7 @@ import { averageLuminance, largestCover, parseHex, readableAccent, useVibrantCov
 import { TunerMenu } from "./TunerMenu";
 import { LyricsPanel } from "./LyricsPanel";
 import { RelatedPanel } from "./RelatedPanel";
+import { useNowPlayingOpen } from "../lib/nowPlaying";
 
 const waveMask =
   "radial-gradient(130% 80% at 42% -6%, #000 0%, rgba(0,0,0,0.88) 26%, rgba(0,0,0,0.42) 60%, transparent 92%), radial-gradient(72% 46% at 64% 58%, rgba(0,0,0,0.72) 0%, transparent 76%)";
@@ -205,7 +206,10 @@ export const QueuePanel = () => {
   const [tab, setTab] = useState<"queue" | "lyrics" | "related">("queue");
   // The Lyrics and Related tabs exist only while the playing song has them, so
   // a song without either falls back to the queue instead of an empty tab.
-  const lyricsAvailable = lyrics !== null;
+  // Now Playing puts the lyrics centre stage, so the panel keeps to the queue
+  // meanwhile instead of scrolling a second copy beside it.
+  const stageOpen = useNowPlayingOpen();
+  const lyricsAvailable = lyrics !== null && !stageOpen;
   const relatedAvailable = relatedId !== null;
   const activeTab =
     tab === "lyrics" && lyricsAvailable

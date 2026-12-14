@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { openSideSearch } from "@/lib/sideSearch";
 
 export type ShortcutHandlers = {
   /** Playback keys only act once there is a song. */
@@ -44,7 +45,10 @@ const ownsKeys = (target: EventTarget | null) =>
   target instanceof Element &&
   Boolean(target.closest('[role="slider"], [role="menu"], [role="listbox"], [role="dialog"], input[type="range"]'));
 
-/** The search field in the sidebar; when it is collapsed away, the search page. */
+/**
+ * The open search field, else the floating search panel, which focuses its own
+ * field on mount. The search page has no field of its own, so it is no target.
+ */
 const focusSearch = () => {
   const fields = [...document.querySelectorAll<HTMLInputElement>("input[aria-label='Search']")];
   const visible = fields.find((field) => field.offsetParent !== null);
@@ -53,7 +57,7 @@ const focusSearch = () => {
     visible.select();
     return;
   }
-  window.location.hash = "#/search";
+  openSideSearch();
 };
 
 export const useKeyboardShortcuts = (handlers: ShortcutHandlers) => {
