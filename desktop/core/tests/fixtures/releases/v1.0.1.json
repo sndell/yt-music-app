@@ -1,0 +1,30 @@
+{
+ "summary": "Sign-in repairs itself when Google ends it, the changelog explains each change in plain words, and Discord shows the song you are on.",
+ "changes": [
+  {
+   "title": "Sign-in repairs itself",
+   "detail": "Google stops accepting the saved sign-in after a few hours, even when you never signed out. The app used to go empty on Home, Library and playlists and wait for you to press Sign in. It now takes a fresh copy from the browser profile it already has, which takes about a second, and carries on. If it cannot, it says so and offers the sign-in button.",
+   "minor": false
+  },
+  {
+   "title": "\"What's new\" explains each change",
+   "detail": "The Version row in Settings opens every release, newest first, with a sentence on what each change does. A headline like \"Cache-first feeds\" told you nothing unless you had read the code. Each release also links to its page on GitHub.",
+   "minor": false
+  },
+  {
+   "title": "Sign out works again",
+   "detail": "Signing out deleted the saved sign-in and then stopped with an error. It now finishes and clears the cache too.",
+   "minor": false
+  },
+  {
+   "title": "Search works without a sign-in",
+   "detail": "Search and its suggestions run signed out when there is no working session. Albums, artists and playback still need one.",
+   "minor": false
+  },
+  {
+   "title": "Discord shows what you are playing",
+   "detail": "Your profile used to stay on a song you had already skipped: Discord allows five updates in twenty seconds, and the app kept spending them. It lands on the current song now, and the elapsed time no longer jumps backwards. When Discord cannot be reached, Settings says so instead of sitting quiet.",
+   "minor": false
+  }
+ ]
+}
