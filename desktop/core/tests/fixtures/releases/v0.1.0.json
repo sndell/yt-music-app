@@ -1,0 +1,75 @@
+{
+ "summary": "The first non-alpha release. Everything below has shipped since Alpha 2.",
+ "changes": [
+  {
+   "title": "Lyrics, timed and translated",
+   "detail": "The queue panel has a Lyrics tab. Lines highlight in time with the song when YouTube provides cue timings, and clicking a highlighted line moves the playback to that moment. The panel's language menu translates the whole lyric in place without closing while the lines advance, and the picked language shows on the menu's button. The translate menu is cached per language, so switching back is instant.",
+   "minor": false
+  },
+  {
+   "title": "Music video overlay",
+   "detail": "A song that has a music video gets a video button in the player bar. It opens an inset overlay that plays the video in step with the app's audio; play, pause, and seek keep both sides in sync.",
+   "minor": false
+  },
+  {
+   "title": "Playlists, sooner",
+   "detail": "Playlists open with a first page and stream the rest in as it loads, caching pages along the way, so a re-open paints the whole list at once. Edits land without waiting on a re-fetch. A freshly created playlist renders in the panel right away instead of sitting on a loader, and new playlists go to the top.",
+   "minor": false
+  },
+  {
+   "title": "Home and Library",
+   "detail": "Home shows every shelf the feed returns, in feed order, with video shelves in a 16:9 frame so they read as video. The Library page paints its categories from cache and refreshes behind the scroll.",
+   "minor": false
+  },
+  {
+   "title": "Shuffle that starts when you press it",
+   "detail": "Shuffle on a playlist starts a random song from the first page while the rest reads in behind the queue, then swaps in the shuffled order.",
+   "minor": false
+  },
+  {
+   "title": "Album library heart",
+   "detail": "Save an album to the library from the album page. Removing a saved album asks first.",
+   "minor": false
+  },
+  {
+   "title": "Find duplicate songs in a playlist from its menu",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Playlist management: edit title and description, drag to reorder, add to playlist with an undo and an \"Add anyway\" for duplicates",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Playlist rows show when each song was added; the player bar shows the song's release year",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Unavailable tracks no longer start playback",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Volume is remembered across restarts",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Discord rich presence is a plain on/off toggle",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Reloads that keep working: menus stay inside the window, Edit playlist back in the sidebar menu, the edit dialog no longer clips its input focus ring",
+   "detail": "",
+   "minor": true
+  },
+  {
+   "title": "Polish: one separator per menu group, pointer cursor on drag rows, the sticky collection header stays above the rows, sized secondary collection buttons, the playlist loading skeleton shows its header controls, inline icons aligned with their labels",
+   "detail": "",
+   "minor": true
+  }
+ ]
+}

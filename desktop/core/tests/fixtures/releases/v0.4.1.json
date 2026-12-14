@@ -1,0 +1,10 @@
+{
+ "summary": "",
+ "changes": [
+  {
+   "title": "Update relaunch fix",
+   "detail": "The exe an update starts now gets a clean environment. PyInstaller's onefile bootloader puts its extraction folder in the app's environment, the helper inherited it, and the new build looked for python315.dll in that folder while the old bootloader was deleting it. Result: Failed to load Python DLL. The helper now strips the bootloader's _PYI_* variables before starting the exe. If you update from 0.4.0, the relaunch still fails, because 0.4.0's own updater wrote the broken helper. Start YTMusic.exe once by hand after the error; it opens 0.4.1, and from 0.4.1 on the relaunch works. The failed start did no harm: the exe was already replaced.",
+   "minor": false
+  }
+ ]
+}
