@@ -14,7 +14,11 @@ import { usePlaylist } from "../hooks/usePlaylist.tsx";
 import { sortTracks, visibleTracks, type TrackSort } from "./trackFilter";
 import { PlaylistRow } from "./PlaylistRow";
 
+import { useSetting } from "@/lib/settings";
+
 const TRACK_HEIGHT = 60;
+/** Compact lists: one line of art shorter, still two lines of text. */
+const COMPACT_TRACK_HEIGHT = 46;
 
 /** Row selection (ctrl/shift-click) plus everything the rows can trigger. */
 export const PlaylistTrackList = ({
@@ -124,13 +128,21 @@ export const PlaylistTrackList = ({
     return () => observer.disconnect();
   }, []);
 
+  const compact = useSetting("compactLists");
+  const rowHeight = compact ? COMPACT_TRACK_HEIGHT : TRACK_HEIGHT;
   const virtualizer = useVirtualizer({
     count: displayTracks.length,
     getScrollElement: () => rowsRef.current?.closest(".scrollbar") as HTMLElement | null,
-    estimateSize: () => TRACK_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 16,
     scrollMargin,
   });
+
+  // The virtualizer keeps the sizes it measured, so a density switch has to
+  // drop them or the rows keep the old spacing.
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   const popular = variant === "popular";
   const pad = popular ? "px-6" : "px-4 sm:px-6";
@@ -203,7 +215,7 @@ export const PlaylistTrackList = ({
       {popular ? (
         <>
           {actions && <div className={cn("relative", pad)}>{actions}</div>}
-          {title && <h2 className={cn("relative text-xl font-bold", pad)}>{title}</h2>}
+          {title && <h2 className={cn("relative text-xl font-semibold tracking-tight", pad)}>{title}</h2>}
         </>
       ) : (
         <div className={cn("relative flex flex-wrap items-center gap-3", pad)}>
@@ -272,7 +284,7 @@ export const PlaylistTrackList = ({
                 key={dragIds[virtualItem.index]}
                 id={dragIds[virtualItem.index]}
                 offsetY={virtualItem.start - scrollMargin}
-                height={TRACK_HEIGHT}
+                height={rowHeight}
                 disabled={reorderable ? false : { draggable: true }}
               >
                 <PlaylistRow
@@ -282,6 +294,7 @@ export const PlaylistTrackList = ({
                   index={popular ? virtualItem.index + 1 : undefined}
                   showAlbum={!popular}
                   showAdded={showAdded}
+                  compact={compact}
                   menuOpen={menu?.track === track}
                   selected={selected.includes(virtualItem.index)}
                   playing={Boolean(track.videoId) && currentSong?.videoId === track.videoId}

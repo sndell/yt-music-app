@@ -13,7 +13,7 @@ export const MoodsGenres = () => {
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="scrollbar flex-1 overflow-y-auto">
         <div className="p-4 sm:p-6">
-          <h1 className="text-2xl font-bold">Moods &amp; genres</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Moods &amp; genres</h1>
           {error ? (
             <LoadError message={error} onRetry={reload} />
           ) : sections === null ? (

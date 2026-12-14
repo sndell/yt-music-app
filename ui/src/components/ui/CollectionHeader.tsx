@@ -50,7 +50,7 @@ const Artwork = ({
 };
 
 const Eyebrow = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <p className={cn("text-[11px] font-medium tracking-[0.2em] uppercase", className)}>{children}</p>
+  <p className={cn("text-[11px] font-semibold tracking-[0.16em] uppercase", className)}>{children}</p>
 );
 
 export const CollectionMeta = ({ parts, className }: { parts: MetaPart[]; className?: string }) => {
@@ -125,7 +125,7 @@ export const CollectionHeader = ({ layout = "cover", ...props }: CollectionHeade
           <Eyebrow className="text-white/60">{eyebrow}</Eyebrow>
           <h1
             title={title}
-            className="mt-2 line-clamp-3 min-w-0 max-w-full text-5xl leading-[0.95] font-black tracking-[-0.045em] wrap-break-word @lg:text-6xl @2xl:text-7xl"
+            className="mt-2 line-clamp-3 min-w-0 max-w-full text-5xl leading-[0.98] font-extrabold tracking-[-0.035em] wrap-break-word @lg:text-6xl @2xl:text-7xl"
           >
             {title}
           </h1>
@@ -152,13 +152,13 @@ export const CollectionHeader = ({ layout = "cover", ...props }: CollectionHeade
           key={artworkUrl ?? "missing"}
           url={artworkUrl}
           alt={artworkAlt ?? title}
-          className="size-44 shrink-0 rounded-xl shadow-[0_30px_80px_-24px_rgb(0_0_0/0.95)] ring-1 ring-white/20 @lg:size-52 @2xl:size-64"
+          className="size-44 shrink-0 rounded-xl shadow-[0_24px_60px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/10 @lg:size-52 @2xl:size-60"
         />
         <div className="min-w-0 flex-1 pb-0.5">
           <Eyebrow className="text-white/60">{eyebrow}</Eyebrow>
           <h1
             title={title}
-            className="mt-2 line-clamp-3 min-w-0 max-w-full text-4xl leading-[0.98] font-black tracking-[-0.04em] wrap-break-word @lg:text-6xl @2xl:text-7xl"
+            className="mt-2 line-clamp-3 min-w-0 max-w-full text-4xl leading-[1.02] font-extrabold tracking-[-0.03em] wrap-break-word @lg:text-5xl @2xl:text-6xl"
           >
             {title}
           </h1>

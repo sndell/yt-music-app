@@ -17,7 +17,7 @@ export const HomeSection = ({
 }) => (
   <section className="group/snap min-w-0">
     <header className="flex items-center justify-between gap-3">
-      <h2 className="min-w-0 truncate text-xl font-bold">{title}</h2>
+      <h2 className="min-w-0 truncate text-xl font-semibold tracking-tight">{title}</h2>
       {actions}
     </header>
     {children}

@@ -1,3 +1,4 @@
+import { SkeletonCollectionPage, SkeletonBlock, SkeletonTrackRows } from "@/components/ui/Skeleton";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { PyBridge, type LikeStatus, type PlaylistDetails, type PlaylistItemRef, type PlaylistPatch, type PlaylistSummary } from "@/lib/api";
@@ -35,15 +36,6 @@ const withPatch = (playlist: PlaylistDetails, patch: PlaylistPatch): PlaylistDet
   ...(patch.privacy != null ? { privacy: patch.privacy } : {}),
 });
 
-const SKELETON_ROWS = [
-  { title: "w-40", artist: "w-24", album: "w-28" },
-  { title: "w-56", artist: "w-20", album: "w-36" },
-  { title: "w-32", artist: "w-28", album: "w-24" },
-  { title: "w-48", artist: "w-16", album: "w-32" },
-  { title: "w-36", artist: "w-24", album: "w-20" },
-  { title: "w-44", artist: "w-20", album: "w-28" },
-] as const;
-
 const PlaylistTracksLoading = ({ summary }: { summary: PlaylistSummary }) => {
   const thumbnailUrl = summary.thumbnails?.[0]?.url;
 
@@ -61,30 +53,14 @@ const PlaylistTracksLoading = ({ summary }: { summary: PlaylistSummary }) => {
         ]}
         actions={
           <div className="flex items-center gap-2" aria-hidden="true">
-            <div className="h-9 w-24 rounded-full bg-secondary/70" />
-            <div className="h-9 w-20 rounded-full bg-secondary/70" />
+            <SkeletonBlock className="h-10 w-24 rounded-full" />
+            <SkeletonBlock className="h-10 w-10 rounded-full" />
           </div>
         }
       />
 
-      <div className="flex min-h-0 flex-1 flex-col pt-4 pb-4 sm:pb-6">
-        <div className="relative mt-1 min-h-0 flex-1 overflow-hidden px-3 sm:px-4">
-          {Array.from({ length: 14 }, (_, index) => {
-            const row = SKELETON_ROWS[index % SKELETON_ROWS.length];
-            return (
-              <div key={index} className="flex h-12 items-center gap-3 py-1">
-                <div className="size-10 shrink-0 rounded-md bg-secondary" />
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <div className={`h-3 rounded-full bg-secondary ${row.title}`} />
-                  <div className={`h-2.5 rounded-full bg-secondary/70 ${row.artist}`} />
-                </div>
-                <div className={`hidden h-2.5 rounded-full bg-secondary/70 md:block ${row.album}`} />
-                <div className="h-2.5 w-8 rounded-full bg-secondary/70" />
-              </div>
-            );
-          })}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-primary to-transparent" />
-        </div>
+      <div className="min-h-0 flex-1 overflow-hidden px-3 pt-5 sm:px-4">
+        <SkeletonTrackRows count={14} />
       </div>
     </div>
   );
@@ -259,11 +235,7 @@ export const Playlist = () => {
     const summary = playlists.find((item) => item.playlistId === id);
     if (summary?.title) return <PlaylistTracksLoading summary={summary} />;
 
-    return (
-      <div className="grid place-items-center py-8 h-full">
-        <span className="icon-[solar--loader-linear] animate-spin text-2xl text-primary-dark" />
-      </div>
-    );
+    return <SkeletonCollectionPage />;
   }
 
   const { title, description, thumbnails, author, year, trackCount: serverTrackCount, privacy, dominantColor } = playlist;

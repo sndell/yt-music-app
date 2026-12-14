@@ -1,3 +1,4 @@
+import { SkeletonCardGrid, SkeletonTrackRows } from "@/components/ui/Skeleton";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import type { LibraryAlbum, LibraryArtist, PlaylistSummary, Track } from "@/lib/api";
@@ -33,8 +34,8 @@ const Chip = ({ active, onClick, children }: { active: boolean; onClick: () => v
     onClick={onClick}
     aria-pressed={active}
     className={cn(
-      "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
-      active ? "bg-primary-light text-primary" : "text-primary-dark hover:bg-primary-light/60 hover:text-primary",
+      "h-8 shrink-0 cursor-pointer rounded-full px-3.5 text-sm font-medium transition-colors duration-150",
+      active ? "bg-white text-black" : "bg-white/[0.06] text-primary hover:bg-white/[0.1]",
     )}
   >
     {children}
@@ -44,10 +45,10 @@ const Chip = ({ active, onClick, children }: { active: boolean; onClick: () => v
 const Section = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (
   <section className="min-w-0">
     <div className="flex items-center justify-between gap-3">
-      <h2 className="text-xl font-bold">{title}</h2>
+      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
       {action}
     </div>
-    <div className="mt-3">{children}</div>
+    <div className="mt-4">{children}</div>
   </section>
 );
 
@@ -55,19 +56,19 @@ const ShowAll = ({ count, label, onClick }: { count: number; label: string; onCl
   <button
     type="button"
     onClick={onClick}
-    className="shrink-0 cursor-pointer text-sm text-primary-dark hover:underline"
+    className="shrink-0 cursor-pointer text-sm font-medium text-primary-dark transition-colors duration-150 hover:text-primary"
   >
     Show all {count} {label}
   </button>
 );
 
 const Grid = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-wrap gap-x-3 gap-y-5">{children}</div>
+  <div className="flex flex-wrap gap-x-4 gap-y-6">{children}</div>
 );
 
-const Loading = ({ label }: { label: string }) => (
-  <div className="grid place-items-center py-12" role="status" aria-label={label}>
-    <span className="icon-[solar--loader-linear] animate-spin text-2xl text-primary-dark" />
+const Loading = ({ label, shape }: { label: string; shape: "cards" | "round" | "rows" }) => (
+  <div role="status" aria-label={label}>
+    {shape === "rows" ? <SkeletonTrackRows count={8} /> : <SkeletonCardGrid count={10} round={shape === "round"} />}
   </div>
 );
 
@@ -158,7 +159,7 @@ export const Library = () => {
   }, [reload]);
 
   const renderPlaylists = (limit?: number) => {
-    if (playlistsLoading && playlists.length === 0) return <Loading label="Loading playlists" />;
+    if (playlistsLoading && playlists.length === 0) return <Loading label="Loading playlists" shape="cards" />;
     if (playlists.length === 0) {
       return <Empty message="Playlists you create or save will show up here." onReload={reload} />;
     }
@@ -167,7 +168,7 @@ export const Library = () => {
 
   const renderAlbums = (limit?: number) => {
     if (albumsError) return <Empty message={albumsError} onReload={reload} />;
-    if (albums === null) return <Loading label="Loading albums" />;
+    if (albums === null) return <Loading label="Loading albums" shape="cards" />;
     if (albums.length === 0) {
       return <Empty message="Albums you save will show up here." onReload={reload} />;
     }
@@ -176,7 +177,7 @@ export const Library = () => {
 
   const renderArtists = (limit?: number) => {
     if (artistsError) return <Empty message={artistsError} onReload={reload} />;
-    if (artists === null) return <Loading label="Loading artists" />;
+    if (artists === null) return <Loading label="Loading artists" shape="round" />;
     if (artists.length === 0) {
       return <Empty message="Artists you follow will show up here." onReload={reload} />;
     }
@@ -189,7 +190,7 @@ export const Library = () => {
 
   const renderSongs = () => {
     if (songsError) return <Empty message={songsError} onReload={reload} />;
-    if (songs === null) return <Loading label="Loading songs" />;
+    if (songs === null) return <Loading label="Loading songs" shape="rows" />;
     if (songs.length === 0) return songsMessage;
     return (
       <PlaylistTrackList
@@ -212,7 +213,7 @@ export const Library = () => {
 
   const renderSongPreview = () => {
     if (songsError) return <Empty message={songsError} onReload={reload} />;
-    if (songs === null) return <Loading label="Loading songs" />;
+    if (songs === null) return <Loading label="Loading songs" shape="rows" />;
     if (songs.length === 0) return songsMessage;
     return (
       <div className="flex flex-col">
@@ -231,7 +232,7 @@ export const Library = () => {
   const more = (total: number, limit: number) => total > limit;
 
   const renderAll = () => (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-10">
       <Section title="Playlists">{renderPlaylists(PREVIEW_CARDS)}</Section>
       <Section
         title="Songs"
@@ -271,12 +272,12 @@ export const Library = () => {
       <div className="scrollbar flex-1 overflow-y-auto">
         <div className="p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-2xl font-bold">Library</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Library</h1>
             {/* History is a page of its own, so this is a link rather than a
                 chip: the chips filter the library in place. */}
             <Link
               href="/history"
-              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-primary-dark transition-colors hover:bg-primary-light/60 hover:text-primary"
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-primary-dark transition-colors hover:bg-white/[0.06] hover:text-primary"
             >
               <span className="icon-[solar--history-linear]" aria-hidden="true" />
               History

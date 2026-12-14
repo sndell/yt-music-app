@@ -1,4 +1,7 @@
-import { PyBridge, type LikeStatus, type Track, type WatchTrack, type WatchTunerChip } from "@/lib/api";
+import { PyBridge, type LikeStatus, type SavedSession, type Track, type WatchTrack, type WatchTunerChip } from "@/lib/api";
+import { loadSettings } from "@/lib/settings";
+import { playhead } from "../lib/playhead";
+import { scheduleSessionSave, saveSessionNow, setPendingResume, setSessionSnapshot } from "../lib/resume";
 import { moveItem } from "@/lib/orderMap";
 import { musicVideoId } from "../lib/musicVideo";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -18,6 +21,12 @@ import {
 } from "../lib/queueModel";
 
 export type { PlayerContextType, SongLyrics } from "../lib/queueModel";
+
+/** Feeds the add-to-playlist recommendations; mixes and albums are not the user's playlists. */
+const recordPlaylistPlay = (playlistId?: string | null) => {
+  const id = libraryPlaylistId(playlistId);
+  if (id && !id.startsWith("OLAK5uy_")) void PyBridge.recordPlaylistPlay(id);
+};
 
 const PlayerContext = createContext<PlayerContextType | null>(null);
 
@@ -569,6 +578,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
   const playPlaylist = useCallback(
     async (playlistId: string, mode: "play" | "shuffle" | "mix", tunable?: boolean) => {
       if (!playlistId) return;
+      recordPlaylistPlay(playlistId);
       if (mode === "play") {
         shuffleRef.current = false;
         setShuffleOn(false);
@@ -819,6 +829,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
   const trueShufflePlaylist = useCallback(
     async (playlistId: string) => {
       if (!playlistId) return;
+      recordPlaylistPlay(playlistId);
       const request = ++shuffleRequestRef.current;
       const generation = playGenerationRef.current;
       setShufflePending(true);
@@ -908,6 +919,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       }
       currentSongRef.current = track;
       setCurrentSong(track);
+      recordPlaylistPlay(playlistId);
       void getWatchPlaylist(track.videoId, playlistId, false, false, track, tunable);
     },
     [fillQueue, getWatchPlaylist]
@@ -938,6 +950,74 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
     setQueueIndex(currentQueueIndex - 1);
     setCurrentSong(watchTrackToTrack(track));
   }, [currentQueueIndex, hasPrevious, queue]);
+
+  /**
+   * Put a saved queue back with its song current. Player loads that song paused
+   * at the saved position, so the first play press carries on from there.
+   * Anything the user started before the saved session arrived wins.
+   */
+  const restoreSession = useCallback((session: SavedSession) => {
+    if (currentSongRef.current) return;
+    const song = session.song;
+    if (!song?.videoId) return;
+    const tracks = Array.isArray(session.queue) ? session.queue.filter((track) => track?.videoId) : [];
+    const index =
+      tracks[session.index]?.videoId === song.videoId
+        ? session.index
+        : tracks.findIndex((track) => track.videoId === song.videoId);
+
+    playGenerationRef.current += 1;
+    knownVideoIdsRef.current = new Set(tracks.map((track) => track.videoId));
+    shuffleRef.current = Boolean(session.shuffle);
+    setShuffleOn(Boolean(session.shuffle));
+    normalUpcomingRef.current = null;
+    queueRef.current = tracks;
+    currentQueueIndexRef.current = index;
+    setQueue(tracks);
+    setQueueIndex(index);
+    setPendingResume(song.videoId, Math.max(0, Number(session.positionSeconds) || 0));
+    currentSongRef.current = song;
+    setCurrentSong(song);
+    setQueueRevision((revision) => revision + 1);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadSettings().then(async (settings) => {
+      if (cancelled || !settings.resumeSession) return;
+      const result = await PyBridge.getSavedSession();
+      if (cancelled || !result.success || !result.data) return;
+      restoreSession(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restoreSession]);
+
+  // What a resume needs, read at save time so the position is the live one.
+  useEffect(() => {
+    setSessionSnapshot(() => {
+      const song = currentSongRef.current;
+      if (!song?.videoId) return null;
+      return {
+        queue: queueRef.current,
+        index: currentQueueIndexRef.current,
+        song,
+        positionSeconds: Math.round(playhead.get() * 10) / 10,
+        shuffle: shuffleRef.current,
+        savedAt: Date.now(),
+      };
+    });
+    window.addEventListener("beforeunload", saveSessionNow);
+    return () => {
+      setSessionSnapshot(null);
+      window.removeEventListener("beforeunload", saveSessionNow);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentSong?.videoId) scheduleSessionSave();
+  }, [currentSong?.videoId, queue, currentQueueIndex, shuffleOn]);
 
   return (
     <PlayerContext.Provider
@@ -983,6 +1063,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         currentVideoId,
         videoOpen,
         toggleVideo,
+        restoreSession,
       }}
     >
       {children}

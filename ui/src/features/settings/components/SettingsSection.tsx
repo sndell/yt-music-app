@@ -8,13 +8,53 @@ import { cn } from "@/util/cn";
  */
 
 export const SettingsSection = ({ title, badge, children }: { title: string; badge?: ReactNode; children: ReactNode }) => (
-  <section className="space-y-2">
+  <section className="space-y-1">
     <div className="flex items-center gap-2">
-      <h2 className="text-xs font-medium tracking-wide text-primary-dark uppercase">{title}</h2>
+      <h2 className="text-[11px] font-semibold tracking-[0.08em] text-primary-dark uppercase">{title}</h2>
       {badge}
     </div>
-    <div className="divide-y divide-white/5 border-t border-white/5">{children}</div>
+    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">{children}</div>
   </section>
+);
+
+/**
+ * A short row of mutually exclusive choices, for a setting with a few named
+ * values (crossfade length, audio quality).
+ */
+export const SettingsChoice = <T extends string | number>({
+  value,
+  options,
+  onChange,
+  disabled = false,
+  label,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  label: string;
+}) => (
+  <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5">
+    {options.map((option) => {
+      const active = option.value === value;
+      return (
+        <button
+          key={String(option.value)}
+          type="button"
+          role="radio"
+          aria-checked={active}
+          disabled={disabled}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "h-7 min-w-10 cursor-pointer rounded-full px-3 text-[13px] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50",
+            active ? "bg-white/[0.14] font-medium text-primary" : "text-primary-dark hover:text-primary",
+          )}
+        >
+          {option.label}
+        </button>
+      );
+    })}
+  </div>
 );
 
 export const SettingsAction = ({ children, onClick, disabled = false, primary = false }: {
@@ -48,6 +88,7 @@ export const SettingsRow = ({
   control,
   detail,
   detailTone = "quiet",
+  below,
 }: {
   title: string;
   description?: string;
@@ -55,15 +96,18 @@ export const SettingsRow = ({
   control?: ReactNode;
   detail?: string | null;
   detailTone?: "quiet" | "error";
+  /** A wider control that sits under the text instead of beside it. */
+  below?: ReactNode;
 }) => (
-  <div className="space-y-1.5 py-4">
+  <div className="space-y-1.5 py-3.5">
     <div className="flex items-center justify-between gap-8">
       <div className="min-w-0">
         <div className="text-sm font-medium">{title}</div>
-        {description && <p className="mt-1 max-w-[56ch] text-sm leading-snug text-primary-dark">{description}</p>}
+        {description && <p className="mt-0.5 max-w-[56ch] text-[13px] leading-snug text-primary-dark">{description}</p>}
       </div>
       {control && <div className="shrink-0">{control}</div>}
     </div>
+    {below && <div className="pt-1.5">{below}</div>}
     {detail && (
       <p
         className={cn(

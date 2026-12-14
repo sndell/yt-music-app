@@ -3,6 +3,7 @@ import { ExplicitBadge } from "@/components/ui/ExplicitBadge";
 import { RevealIcon, mediaScrimClass } from "@/components/ui/RevealIcon";
 import { useInlineThumbnail } from "@/components/ui/useInlineThumbnail";
 import { cn } from "@/util/cn";
+import { exploreHref, isPlayableItem } from "../lib/exploreTarget";
 
 /**
  * The glyph a card shows over its cover. A song and a video play; a release,
@@ -45,12 +46,13 @@ export const ExploreCard = ({
     <button
       type="button"
       onClick={onActivate}
+      data-prefetch={isPlayableItem(item) ? undefined : (exploreHref(item) ?? undefined)}
       aria-label={`${LABELS[item.kind]} ${item.title}`}
       className="group w-36 shrink-0 cursor-pointer text-left sm:w-40"
     >
       <span
         className={cn(
-          "relative block aspect-square overflow-hidden rounded-md bg-secondary",
+          "relative block aspect-square overflow-hidden rounded-lg bg-secondary transition-[translate,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_30px_-14px_rgb(0_0_0/0.9)]",
           playing && "ring-2 ring-accent",
         )}
       >
@@ -73,7 +75,7 @@ export const ExploreCard = ({
           <RevealIcon iconClassName={cn(ICONS[item.kind], "text-2xl")} />
         </span>
       </span>
-      <span className="mt-2 block w-full">
+      <span className="mt-2.5 block w-full">
         <span className="block truncate text-sm font-medium">{item.title}</span>
         {(detail || item.explicit) && (
           <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-primary-dark">

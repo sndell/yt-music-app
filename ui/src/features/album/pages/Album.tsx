@@ -1,3 +1,4 @@
+import { SkeletonCollectionPage } from "@/components/ui/Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import type { AlbumDetails, LikeStatus } from "@/lib/api";
@@ -60,11 +61,7 @@ const PageFallback = ({ error, onReload }: { error: string | null; onReload: () 
     );
   }
 
-  return (
-    <div className="grid h-full place-items-center py-8" role="status">
-      <span className="icon-[solar--loader-linear] animate-spin text-2xl text-primary-dark" />
-    </div>
-  );
+  return <SkeletonCollectionPage />;
 };
 
 export const Album = () => {

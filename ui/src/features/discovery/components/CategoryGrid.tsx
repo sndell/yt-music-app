@@ -7,7 +7,7 @@ import { MoodTile } from "./MoodTile";
  */
 export const CategoryGrid = ({ section }: { section: MoodSection }) => (
   <section className="min-w-0">
-    <h2 className="text-xl font-bold">{section.title}</h2>
+    <h2 className="text-xl font-semibold tracking-tight">{section.title}</h2>
     <div className="mt-3 flex flex-wrap gap-x-3 gap-y-5">
       {section.categories.map((category) => (
         <MoodTile key={category.params} category={category} />

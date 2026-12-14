@@ -13,8 +13,13 @@ import { useCrossfadeSeconds } from "@/lib/crossfade";
 import { PyBridge } from "@/lib/api";
 import { closePopout, openPopout, usePopout } from "@/lib/popout";
 import type { Thumbnail, Track } from "@/lib/api/types";
+import { useSetting } from "@/lib/settings";
 import { PlayerControls } from "./PlayerControls";
 import { PlayerProgress } from "./PlayerProgress";
+import { ShortcutSheet } from "./ShortcutSheet";
+import { SLEEP_FADE_SECONDS, sleepTimer, useSleepTimer } from "../lib/sleepTimer";
+import { saveSessionNow, scheduleSessionSave, takePendingResume } from "../lib/resume";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 
 const RESTART_THRESHOLD_SECONDS = 3;
 const PRESENCE_SEEK_SECONDS = 3;
@@ -26,8 +31,21 @@ const CROSSFADE_POLL_MS = 100;
 const MIN_CROSSFADE_SECONDS = 0.75;
 /** `readyState` at which a preloaded element can start without waiting for audio. */
 const READY_TO_START = 2;
+/** Normalizing never boosts a quiet song by more than this (+6 dB). */
+const MAX_NORMALIZE_GAIN = 2;
+/** Arrow-key seek and volume steps. */
+const SEEK_STEP_SECONDS = 5;
+const VOLUME_STEP = 5;
 
-/** Playbar cap for the track title, in characters. Keeps the like buttons clear of the transport controls. */
+/**
+ * The gain that brings a song to YouTube's loudness target. Positive loudness
+ * means louder than the target, so it is turned down; a quiet song is turned
+ * up, but only so far, because the boost multiplies the noise floor as well.
+ */
+const normalizeGain = (loudnessDb: number | null | undefined) =>
+  typeof loudnessDb === "number" && Number.isFinite(loudnessDb)
+    ? Math.min(MAX_NORMALIZE_GAIN, Math.pow(10, -loudnessDb / 20))
+    : 1;
 
 const largestThumbnail = (thumbnails: Thumbnail[] | undefined) => {
   let best = "";
@@ -88,6 +106,21 @@ export const Player = () => {
   const lastSeekTime = useRef(0);
   const gain = sliderToGain(volume);
   const gainRef = useRef(gain);
+  const normalizeVolume = useSetting("normalizeVolume");
+  const normalizeRef = useRef(normalizeVolume);
+  normalizeRef.current = normalizeVolume;
+  /** YouTube's loudness figure for the song each element holds. */
+  const loudnessRef = useRef<[number | null, number | null]>([null, null]);
+  /** The sleep timer's fade, 1 at full level and 0 at silence. */
+  const sleepLevelRef = useRef(1);
+  const sleepRampRef = useRef<Ramp | null>(null);
+  /** The song the sleep timer stopped, so its own end does not start the next one. */
+  const sleepStoppedRef = useRef<string | null>(null);
+  const sleep = useSleepTimer();
+  const sleepModeRef = useRef(sleep.mode);
+  sleepModeRef.current = sleep.mode;
+  const lastAudibleRef = useRef(50);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The stream read in flight for the element, so a play press during it waits
   // for that read instead of starting a second one.
   const pendingLoadRef = useRef<{ videoId: string; request: number } | null>(null);
@@ -126,13 +159,24 @@ export const Player = () => {
 
   const isCurrent = (node: EventTarget | null) => node === audioRefs.current[activeIndexRef.current];
 
-  const applyMasterVolume = useCallback((level: number) => {
-    for (const node of audioRefs.current) {
-      if (!node) continue;
-      node.volume = level;
-      node.muted = level === 0;
-    }
+  /**
+   * The level one element plays at outside a blend: the user's volume, the
+   * sleep fade, and the song's loudness correction, multiplied. The element's
+   * volume tops out at 1, so a boost past it is capped there; a crossfade
+   * multiplies its own curve onto this per element.
+   */
+  const levelFor = useCallback((index: number) => {
+    const correction = normalizeRef.current ? normalizeGain(loudnessRef.current[index]) : 1;
+    return Math.min(1, Math.max(0, gainRef.current * sleepLevelRef.current * correction));
   }, []);
+
+  const applyMasterVolume = useCallback(() => {
+    audioRefs.current.forEach((node, index) => {
+      if (!node) return;
+      node.volume = levelFor(index);
+      node.muted = gainRef.current === 0;
+    });
+  }, [levelFor]);
 
   /** Makes an element the one carrying the current song, for anything that syncs to it. */
   const activate = useCallback(
@@ -140,7 +184,7 @@ export const Player = () => {
       activeIndexRef.current = index;
       setActiveAudio(audioRefs.current[index]);
       // The elements mount with the first song, after the volume effect has run.
-      applyMasterVolume(gainRef.current);
+      applyMasterVolume();
     },
     [applyMasterVolume],
   );
@@ -154,6 +198,7 @@ export const Player = () => {
     node.removeAttribute("src");
     node.load();
     node.dataset.videoId = "";
+    loudnessRef.current[index] = null;
   }, []);
 
   /**
@@ -163,18 +208,18 @@ export const Player = () => {
   const applyFade = useCallback((progress: number) => {
     const transfer = transferRef.current;
     if (!transfer) return;
-    const master = gainRef.current;
+    const muted = gainRef.current === 0;
     const out = audioRefs.current[transfer.from];
     const into = audioRefs.current[transfer.to];
     if (out) {
-      out.volume = master * Math.cos((progress * Math.PI) / 2);
-      out.muted = master === 0;
+      out.volume = levelFor(transfer.from) * Math.cos((progress * Math.PI) / 2);
+      out.muted = muted;
     }
     if (into) {
-      into.volume = master * Math.sin((progress * Math.PI) / 2);
-      into.muted = master === 0;
+      into.volume = levelFor(transfer.to) * Math.sin((progress * Math.PI) / 2);
+      into.muted = muted;
     }
-  }, []);
+  }, [levelFor]);
 
   /**
    * Fades `from` out and `to` in over `fadeSeconds`, then drops `from`. A zero
@@ -194,7 +239,7 @@ export const Player = () => {
       transferRef.current = transfer;
       const into = audioRefs.current[to];
       if (into) {
-        into.volume = length > 0 ? 0 : gainRef.current;
+        into.volume = length > 0 ? 0 : levelFor(to);
         into.muted = gainRef.current === 0;
       }
       transfer.ramp = rampVolumes({
@@ -204,12 +249,12 @@ export const Player = () => {
           if (transferRef.current !== transfer) return;
           transferRef.current = null;
           releaseElement(from);
-          applyMasterVolume(gainRef.current);
+          applyMasterVolume();
           setStageRevision((revision) => revision + 1);
         },
       });
     },
-    [applyFade, applyMasterVolume, releaseElement],
+    [applyFade, applyMasterVolume, levelFor, releaseElement],
   );
 
   /** Drops a blend that is still running, leaving the incoming song untouched. */
@@ -219,7 +264,7 @@ export const Player = () => {
     transferRef.current = null;
     transfer.ramp?.cancel();
     releaseElement(transfer.from);
-    applyMasterVolume(gainRef.current);
+    applyMasterVolume();
     setStageRevision((revision) => revision + 1);
   }, [applyMasterVolume, releaseElement]);
 
@@ -249,7 +294,8 @@ export const Player = () => {
     });
   }, []);
 
-  const loadStream = useCallback((videoId: string, refresh = false) => {
+  /** `startAt` puts the playhead there before the first frame, for a resume or a retry. */
+  const loadStream = useCallback((videoId: string, refresh = false, startAt = 0) => {
     const request = ++requestRef.current;
     const audio = audioRefs.current[activeIndexRef.current];
     if (!audio) return;
@@ -275,15 +321,18 @@ export const Player = () => {
         showToast("Could not play this song", "error");
         return;
       }
-      node.volume = gainRef.current;
+      loudnessRef.current[activeIndexRef.current] = result.data.loudnessDb ?? null;
+      node.volume = levelFor(activeIndexRef.current);
       node.muted = gainRef.current === 0;
       node.src = result.data.url;
+      // Set before the metadata loads, this becomes the element's starting point.
+      if (startAt > 0) node.currentTime = startAt;
       ignorePauseRef.current = false;
       if (playingRef.current) playAudio(node);
     }).finally(() => {
       if (pendingLoadRef.current?.request === request) pendingLoadRef.current = null;
     });
-  }, [playAudio, showToast]);
+  }, [levelFor, playAudio, showToast]);
 
   /** The idle element, if it is holding the next track ready to start. */
   const stagedElement = useCallback((): number | null => {
@@ -329,6 +378,85 @@ export const Player = () => {
     window.clearTimeout(pendingFadeRef.current);
     pendingFadeRef.current = null;
   }, []);
+
+  /** Puts the sleep fade back to full level, for a timer that was cancelled mid-fade. */
+  const cancelSleepFade = useCallback(() => {
+    sleepRampRef.current?.cancel();
+    sleepRampRef.current = null;
+    if (sleepLevelRef.current === 1) return;
+    sleepLevelRef.current = 1;
+    if (!transferRef.current) applyMasterVolume();
+  }, [applyMasterVolume]);
+
+  /** The timer's end: pause, then restore the volume for the next press of play. */
+  const finishSleep = useCallback(() => {
+    sleepRampRef.current?.cancel();
+    sleepRampRef.current = null;
+    cancelPendingFade();
+    endTransfer();
+    playingRef.current = false;
+    setIsPlaying(false);
+    sleepStoppedRef.current = songVideoIdRef.current;
+    audioRefs.current[activeIndexRef.current]?.pause();
+    sleepLevelRef.current = 1;
+    applyMasterVolume();
+    sleepTimer.clear();
+  }, [applyMasterVolume, cancelPendingFade, endTransfer]);
+
+  /** Ramps the sleep level to silence over `seconds`, then stops playback. */
+  const startSleepFade = useCallback(
+    (seconds: number) => {
+      if (sleepRampRef.current) return;
+      if (!playingRef.current) {
+        finishSleep();
+        return;
+      }
+      const from = sleepLevelRef.current;
+      sleepRampRef.current = rampVolumes({
+        timer: true,
+        lengthMs: Math.max(0, seconds) * 1000,
+        onFrame: (progress) => {
+          sleepLevelRef.current = from * (1 - progress);
+          // A blend in flight reads the level on its own next frame.
+          if (!transferRef.current) applyMasterVolume();
+        },
+        onComplete: () => {
+          sleepRampRef.current = null;
+          finishSleep();
+        },
+      });
+    },
+    [applyMasterVolume, finishSleep],
+  );
+
+  useEffect(() => {
+    sleepTimer.setExpireHandler(() => startSleepFade(SLEEP_FADE_SECONDS));
+    return () => sleepTimer.setExpireHandler(null);
+  }, [startSleepFade]);
+
+  // Turning the timer off mid-fade brings the volume straight back.
+  useEffect(() => {
+    if (sleep.mode === "off") cancelSleepFade();
+  }, [cancelSleepFade, sleep.mode]);
+
+  // "End of current song" fades over the song's own last seconds.
+  useEffect(() => {
+    if (sleep.mode !== "song" || !isPlaying) return;
+    const timer = window.setInterval(() => {
+      const audio = audioRefs.current[activeIndexRef.current];
+      if (!audio || audio.paused || sleepRampRef.current) return;
+      const total = audio.duration;
+      if (!Number.isFinite(total) || total <= 0) return;
+      const remaining = total - audio.currentTime;
+      if (remaining <= SLEEP_FADE_SECONDS) startSleepFade(Math.max(0.25, remaining - 0.15));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, sleep.mode, startSleepFade]);
+
+  // A pause during the fade is the same as the fade finishing.
+  useEffect(() => {
+    if (!isPlaying && sleepRampRef.current) finishSleep();
+  }, [finishSleep, isPlaying]);
 
   /**
    * Reads a song's beat once, from the cache when it has been measured before.
@@ -420,6 +548,7 @@ export const Player = () => {
     const audio = audioRefs.current[activeIndexRef.current];
     if (audio) audio.currentTime = time;
     playhead.set(time);
+    scheduleSessionSave();
   }, [cancelPendingFade, endTransfer]);
 
   // The lyrics panel seeks through playhead, which routes back here.
@@ -449,6 +578,7 @@ export const Player = () => {
   const playingVideoId = currentSong?.videoId ?? null;
 
   const handlePlay = useCallback(() => {
+    sleepStoppedRef.current = null;
     playingRef.current = true;
     setIsPlaying(true);
     const audio = audioRefs.current[activeIndexRef.current];
@@ -508,6 +638,14 @@ export const Player = () => {
   }, []);
 
   const handleEnded = useCallback(() => {
+    // The sleep timer can pause the song in the same instant it reaches its
+    // end; the element still reports the end, and that must not start the next.
+    if (sleepStoppedRef.current && sleepStoppedRef.current === songVideoIdRef.current) return;
+    // "End of current song" stops here instead of moving on.
+    if (sleepModeRef.current === "song") {
+      finishSleep();
+      return;
+    }
     if (loop) {
       restart();
       playingRef.current = true;
@@ -533,7 +671,7 @@ export const Player = () => {
         setIsPlaying(false);
       }
     });
-  }, [loop, playAudio, playNext, restart, stagedElement]);
+  }, [finishSleep, loop, playAudio, playNext, restart, stagedElement]);
 
   // A song change either lands in the idle element that is already buffering it
   // or loads into the active one. Either way the song before it stops here.
@@ -545,9 +683,25 @@ export const Player = () => {
     handingOverRef.current = false;
     cancelPendingFade();
     setDuration(Number(song.durationSeconds));
+    failedRef.current = null;
+    sleepStoppedRef.current = null;
+
+    // A restored session loads its song paused where it was left; the first
+    // play press carries on from there.
+    const resume = takePendingResume(song.videoId);
+    if (resume) {
+      playingRef.current = false;
+      setIsPlaying(false);
+      setElapsedTime(resume.position);
+      playhead.set(resume.position);
+      endTransfer();
+      activate(activeIndexRef.current);
+      loadStream(song.videoId, false, resume.position);
+      return;
+    }
+
     setElapsedTime(0);
     playhead.reset();
-    failedRef.current = null;
     playingRef.current = true;
     setIsPlaying(true);
 
@@ -579,7 +733,7 @@ export const Player = () => {
     if (!isPlaying) return;
     const timer = window.setInterval(() => {
       if (!playingRef.current || handingOverRef.current || transferRef.current) return;
-      if (crossfadeSeconds <= 0 || loop) return;
+      if (crossfadeSeconds <= 0 || loop || sleepModeRef.current === "song") return;
       const audio = audioRefs.current[activeIndexRef.current];
       if (!audio || audio.paused) return;
       const total = audio.duration;
@@ -610,7 +764,12 @@ export const Player = () => {
     if (transferRef.current) return;
     const nextId = nextVideoIdRef.current;
     if (!nextId || nextId === currentSong?.videoId) return;
-    if (unwarmableRef.current.has(nextId)) return;
+    // A song whose preload failed is not staged again, but its stream can
+    // still be resolved ahead, so the ordinary load later returns at once.
+    if (unwarmableRef.current.has(nextId)) {
+      void PyBridge.prefetchAudioStream(nextId);
+      return;
+    }
     const index = 1 - activeIndexRef.current;
     const spare = audioRefs.current[index];
     if (!spare || spare.dataset.videoId === nextId) return;
@@ -622,6 +781,7 @@ export const Player = () => {
       if (nextVideoIdRef.current !== nextId) return;
       const node = audioRefs.current[index];
       if (!node || node.dataset.videoId === nextId) return;
+      loudnessRef.current[index] = result.success ? (result.data.loudnessDb ?? null) : null;
       node.dataset.videoId = nextId;
       node.src = url;
       node.load();
@@ -643,14 +803,19 @@ export const Player = () => {
   useEffect(() => {
     // A blend picks the new level up on its next frame.
     if (transferRef.current) return;
-    applyMasterVolume(gain);
-  }, [applyMasterVolume, gain]);
+    applyMasterVolume();
+  }, [applyMasterVolume, gain, normalizeVolume]);
+
+  useEffect(() => {
+    if (volume > 0) lastAudibleRef.current = volume;
+  }, [volume]);
 
   useEffect(() => {
     const audio = audioRefs.current[activeIndexRef.current];
     if (!audio?.getAttribute("src")) return;
     if (isPlaying) playAudio(audio);
     else audio.pause();
+    scheduleSessionSave();
   }, [isPlaying, playAudio]);
 
   // Volume is saved by Python: the packaged page's localhost port changes per launch, so localStorage would not stick.
@@ -742,7 +907,32 @@ export const Player = () => {
     };
   }, [handleNext, handlePrevious]);
 
-  if (!currentSong) return null;
+  // The position moves on its own while a song plays, so it is saved now and
+  // then too; a window closed from the tray may never see beforeunload.
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(saveSessionNow, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isPlaying]);
+
+  useKeyboardShortcuts({
+    enabled: Boolean(currentSong),
+    togglePlay: () => (playingRef.current ? handlePause() : handlePlay()),
+    seekBy: (delta) => {
+      const audio = audioRefs.current[activeIndexRef.current];
+      if (!audio) return;
+      const end = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+      handleSeek(Math.min(Math.max(0, audio.currentTime + delta * SEEK_STEP_SECONDS), Math.max(0, end - 0.5)));
+    },
+    next: handleNext,
+    previous: handlePrevious,
+    volumeBy: (delta) => setVolume((level) => Math.min(100, Math.max(0, level + delta * VOLUME_STEP))),
+    toggleMute: () => setVolume((level) => (level === 0 ? lastAudibleRef.current || 50 : 0)),
+    like: () => void rateSong("LIKE"),
+    showShortcuts: () => setShortcutsOpen(true),
+  });
+
+  if (!currentSong) return shortcutsOpen ? <ShortcutSheet onClose={() => setShortcutsOpen(false)} /> : null;
 
   const audioEvents: AudioHTMLAttributes<HTMLAudioElement> = {
     onPlay: (event) => {
@@ -812,42 +1002,25 @@ export const Player = () => {
         return;
       }
       failedRef.current = videoId;
-      loadStream(videoId, true);
+      loadStream(videoId, true, node.currentTime);
     },
   };
 
   return (
     <>
-      <div data-player-bar className="relative p-1.5 pt-2 bg-primary">
+      <div data-player-bar className="relative bg-primary px-2 pt-2.5 pb-2">
         <PlayerProgress currentTime={elapsedTime} duration={duration} onSeek={handleSeek} />
         <PlayerControls
           currentSong={currentSong}
           volume={volume}
           setVolume={setVolume}
-          onPlay={() => {
-            playingRef.current = true;
-            setIsPlaying(true);
-            const audio = audioRefs.current[activeIndexRef.current];
-            const pending = pendingLoadRef.current;
-            // A stream already on its way starts on its own when it lands. Asking
-            // again here threw it away and began a second read, so the first song
-            // of a session played only after the user pressed play twice.
-            if (
-              audio &&
-              !audio.getAttribute("src") &&
-              currentSong.videoId &&
-              pending?.videoId !== currentSong.videoId
-            ) {
-              loadStream(currentSong.videoId, true);
-            }
-          }}
-          onPause={() => {
-            playingRef.current = false;
-            setIsPlaying(false);
-          }}
+          onPlay={handlePlay}
+          onPause={handlePause}
           onNext={handleNext}
           onPrevious={handlePrevious}
           isPlaying={isPlaying}
+          elapsed={elapsedTime}
+          duration={duration}
           canNext={hasNext}
           canPrevious={hasPrevious || elapsedTime > RESTART_THRESHOLD_SECONDS}
           queueOpen={queueOpen}
@@ -865,6 +1038,7 @@ export const Player = () => {
           onRate={rateSong}
         />
       </div>
+      {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
       <audio
         ref={bindAudio(0)}
         crossOrigin="anonymous"

@@ -63,12 +63,12 @@ export const StickyCollectionBar = ({
   <div
     aria-hidden={!visible}
     className={cn(
-      "absolute top-0 right-0 left-0 z-30 transition-[transform,opacity] duration-300",
+      "absolute top-0 right-0 left-0 z-30 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
       !visible && "pointer-events-none",
     )}
     style={{ transform: visible ? "translateY(0)" : "translateY(-100%)", opacity: visible ? 1 : 0 }}
   >
-    <div className="flex w-full items-center gap-3 px-4 py-2 backdrop-blur-2xl" style={{ background }}>
+    <div className="flex w-full items-center gap-3 border-b border-white/[0.06] px-4 py-2 backdrop-blur-2xl" style={{ background }}>
       <Thumb
         key={thumbnailUrl ?? "empty"}
         url={thumbnailUrl}
@@ -76,7 +76,7 @@ export const StickyCollectionBar = ({
         fallback={coverFallback}
       />
       <div className="min-w-0 flex-1">
-        <h2 title={title} className="truncate text-[15px] font-bold">
+        <h2 title={title} className="truncate text-[15px] font-semibold">
           {title}
         </h2>
         {meta}

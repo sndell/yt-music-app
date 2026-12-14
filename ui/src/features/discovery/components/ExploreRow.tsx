@@ -28,7 +28,7 @@ export const ExploreRow = ({
   return (
     <section className="min-w-0">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">{section.title}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{section.title}</h2>
         {section.layout === "moods" && (
           <Link
             href="/moods"

@@ -529,6 +529,45 @@ export interface AudioStream {
   itag: number;
   audioQuality: string;
   expiresInSeconds: number;
+  /**
+   * YouTube's loudness figure in dB relative to its playback target: positive
+   * means the song is louder than the target. Null when the stream carries none.
+   */
+  loudnessDb: number | null;
+  /** The stream's own length, which can differ from the listed duration. */
+  durationSeconds: number | null;
+}
+
+/** "high" picks the best audio format; "saver" the smallest one that still sounds fine. */
+export type AudioQuality = "high" | "saver";
+
+/** App-wide preferences, stored by the backend and read once at launch. */
+export interface AppSettings {
+  /** `#rrggbb`, or "auto" to follow the playing song's cover. */
+  accent: string;
+  closeToTray: boolean;
+  songNotifications: boolean;
+  resumeSession: boolean;
+  audioQuality: AudioQuality;
+  normalizeVolume: boolean;
+  compactLists: boolean;
+  reduceMotion: boolean;
+}
+
+/**
+ * What the player needs to come back where it was: the queue, which entry is
+ * playing, and how far into it. The backend stores it as given.
+ */
+export interface SavedSession {
+  queue: WatchTrack[];
+  /** Index of the current song in `queue`, or -1 when it is not in the queue. */
+  index: number;
+  /** The current song as the player held it, so its title and art paint at once. */
+  song: Track;
+  positionSeconds: number;
+  shuffle: boolean;
+  /** Unix milliseconds. */
+  savedAt: number;
 }
 
 /**

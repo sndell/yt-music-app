@@ -13,10 +13,11 @@ import { Album } from "./features/album";
 import { Artist } from "./features/artist";
 import { Search } from "./features/search";
 import { MoodCategory, MoodsGenres, Explore, Charts } from "./features/discovery";
-import { Player, PlayerProvider, QueuePanel, VideoOverlay } from "./features/player";
+import { AppearanceSync, NowPlayingView, Player, PlayerProvider, QueuePanel, VideoOverlay } from "./features/player";
 import { PopoutApp, PopoutBridge } from "./features/popout";
 import { ToastProvider } from "./components/ui/Toast";
 import { installRendererLog } from "./dev/rendererLog";
+import { installHoverPrefetch } from "./lib/prefetch";
 
 const App = () => {
   useEffect(() => {
@@ -53,12 +54,14 @@ const App = () => {
                       <Route path="/charts/:country" component={Charts} />
                     </Switch>
                   </div>
+                  <NowPlayingView />
                   <VideoOverlay />
                 </div>
                 <QueuePanel />
               </div>
               <Player />
               <PopoutBridge />
+              <AppearanceSync />
               <SessionNotice />
             </div>
           </PlaylistProvider>
@@ -76,10 +79,17 @@ const root = container.__ytmusicRoot ?? createRoot(container);
 container.__ytmusicRoot = root;
 
 if (import.meta.env.DEV) installRendererLog();
+// A browser tab has no backend; `?mock` gives it a fake one to look at the UI.
+// The DEV guard is static, so a build drops the module entirely.
+if (import.meta.env.DEV && location.search.includes("mock")) {
+  void import("./dev/mockBackend").then(({ installMockBackend }) => installMockBackend());
+}
 
 // The popout loads this same page with `?popout=1` and mounts only its own
 // surface. It must not mount PlayerProvider or the player bar: this window owns
 // no audio, so a second one would play the song twice.
 const isPopoutWindow = new URLSearchParams(window.location.search).has("popout");
+
+if (!isPopoutWindow) installHoverPrefetch();
 
 root.render(isPopoutWindow ? <PopoutApp /> : <App />);

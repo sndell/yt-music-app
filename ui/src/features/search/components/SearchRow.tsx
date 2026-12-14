@@ -1,5 +1,6 @@
 import type { SearchResult } from "@/lib/api";
 import { TrackRow } from "@/components/ui/TrackRow";
+import { searchHref } from "../lib/searchTarget";
 
 const kindIcon = (kind: SearchResult["kind"]) => {
   if (kind === "artist" || kind === "profile") return "icon-[solar--user-linear]";
@@ -35,6 +36,7 @@ export const SearchRow = ({
       ) : null
     }
     onActivate={onSelect}
+    prefetch={searchHref(result)}
     onContextMenu={onOpenMenu}
     reveal={false}
   />
