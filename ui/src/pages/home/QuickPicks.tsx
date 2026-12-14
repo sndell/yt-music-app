@@ -125,15 +125,16 @@ export const QuickPicks = ({
             <button
               type="button"
               onClick={onPlayAll}
-              className="flex cursor-pointer items-center gap-2 rounded-full border border-primary px-3 py-1.5 text-sm transition-colors hover:bg-primary-light"
+              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.07] px-3.5 text-sm font-medium transition-colors duration-150 hover:bg-white/[0.12]"
             >
+              <span aria-hidden="true" className="icon-[solar--play-bold] text-sm" />
               Play all
             </button>
             <IconButton
               iconClass="icon-[solar--alt-arrow-left-linear]"
               label="Previous page"
               size="sm"
-              tone="outline"
+              tone="ghost"
               disabled={currentPage === 0}
               onClick={() => go(-1)}
             />
@@ -141,7 +142,7 @@ export const QuickPicks = ({
               iconClass="icon-[solar--alt-arrow-right-linear]"
               label="Next page"
               size="sm"
-              tone="outline"
+              tone="ghost"
               disabled={currentPage >= pageCount - 1}
               onClick={() => go(1)}
             />

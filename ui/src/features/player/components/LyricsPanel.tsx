@@ -44,7 +44,15 @@ const useActiveLine = (lines: LyricLine[]) => {
  * translate button asks Python for a copy in the picked language, which carries
  * the original's timings, and swaps it in until it is pressed again.
  */
-export const LyricsPanel = ({ lyrics }: { lyrics: SongLyrics }) => {
+export const LyricsPanel = ({
+  lyrics,
+  variant = "panel",
+}: {
+  lyrics: SongLyrics;
+  /** `stage` is the Now Playing view: larger lines on the blurred cover. */
+  variant?: "panel" | "stage";
+}) => {
+  const stage = variant === "stage";
   const [translation, setTranslation] = useState<SongLyrics & { target: string } | null>(null);
   const [pending, setPending] = useState<{ videoId: string; target: string } | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
@@ -204,10 +212,11 @@ export const LyricsPanel = ({ lyrics }: { lyrics: SongLyrics }) => {
                 className={cn(
                   // White and bold against dimmed lines: the two panel text tokens
                   // are only 0.15 lightness apart, which the highlight cannot carry.
-                  "text-[15px] leading-7 transition-[color,opacity,font-weight] duration-300",
+                  "cursor-pointer transition-[color,opacity,font-weight] duration-300",
+                  stage ? "py-1.5 text-2xl leading-snug font-bold tracking-tight" : "text-[15px] leading-7",
                   index === active
                     ? "font-semibold text-white"
-                    : "text-primary-dark opacity-50 hover:opacity-100 hover:text-primary"
+                    : cn("text-primary-dark hover:opacity-100 hover:text-primary", stage ? "opacity-35" : "opacity-50")
                 )}
               >
                 {line.text}
@@ -215,7 +224,9 @@ export const LyricsPanel = ({ lyrics }: { lyrics: SongLyrics }) => {
             ))}
           </div>
         ) : (
-          <p className="text-[15px] leading-7 whitespace-pre-line text-primary">{shown.text}</p>
+          <p className={cn("whitespace-pre-line text-primary", stage ? "text-xl leading-relaxed font-semibold" : "text-[15px] leading-7")}>
+            {shown.text}
+          </p>
         )}
       </div>
     </div>

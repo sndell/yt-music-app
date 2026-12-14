@@ -4,10 +4,13 @@ import { cn } from "@/util/cn";
 import { CoverFrame } from "@/components/ui/CoverFrame";
 import { ExplicitBadge } from "@/components/ui/ExplicitBadge";
 import { RevealIcon, mediaScrimClass } from "@/components/ui/RevealIcon";
+import { useSetting } from "@/lib/settings";
 
 const DENSITY = {
   /** Library preview and the search page. */
   comfortable: "gap-3 px-2 py-2",
+  /** Comfortable rows under the compact-lists setting. */
+  dense: "gap-3 px-2 py-1",
   /** Search sidebar flyout and quick picks. */
   compact: "gap-3 px-2 py-1.5",
   /** Queue rows, which sit inside a panel. */
@@ -44,6 +47,7 @@ export const TrackRow = ({
   rowClassName,
   rowStyle,
   coverClassName,
+  prefetch,
 }: {
   title: string;
   subtitle?: string;
@@ -69,7 +73,14 @@ export const TrackRow = ({
   rowClassName?: string;
   rowStyle?: React.CSSProperties;
   coverClassName?: string;
-}) => (
+  /** The page this row opens, so a hover can warm it (lib/prefetch.ts). */
+  prefetch?: string | null;
+}) => {
+  // Compact lists tighten the plain library-style rows; the queue and the
+  // quick picks keep the size their own layouts are measured for.
+  const compactLists = useSetting("compactLists");
+  const tight = compactLists && density === "comfortable";
+  return (
   <button
     type="button"
     onClick={() => {
@@ -87,11 +98,12 @@ export const TrackRow = ({
     disabled={disabled}
     aria-label={`Play ${title}`}
     data-menu-open={menuOpen ? "true" : undefined}
+    data-prefetch={prefetch ?? undefined}
     style={rowStyle}
     className={cn(
-      "group flex w-full min-w-0 cursor-pointer items-center rounded-lg text-left transition-colors hover:bg-primary-light data-[menu-open=true]:bg-primary-light disabled:cursor-default",
-      DENSITY[density],
-      playing && "bg-primary-light",
+      "group flex w-full min-w-0 cursor-pointer items-center rounded-lg text-left transition-colors duration-150 hover:bg-white/[0.05] data-[menu-open=true]:bg-white/[0.07] disabled:cursor-default",
+      DENSITY[tight ? "dense" : density],
+      playing && "bg-white/[0.05]",
       current && "text-primary",
       rowClassName,
     )}
@@ -100,7 +112,7 @@ export const TrackRow = ({
       thumbnails={thumbnails}
       fallbackIcon={fallbackIcon}
       shape={coverShape}
-      size={coverSize}
+      size={tight ? "sm" : coverSize}
       className={coverClassName}
     >
       {reveal && (
@@ -111,7 +123,7 @@ export const TrackRow = ({
     </CoverFrame>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex min-w-0 items-center gap-1">
-        <span className="truncate text-sm font-medium">{title}</span>
+        <span className={cn("truncate text-sm font-medium", playing && "text-accent")}>{title}</span>
         {explicit && !explicitOnSubtitle && <ExplicitBadge />}
       </span>
       {explicitOnSubtitle ? (
@@ -125,4 +137,5 @@ export const TrackRow = ({
     </span>
     {trailing}
   </button>
-);
+  );
+};

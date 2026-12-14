@@ -4,9 +4,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { PyBridge, type Track } from "@/lib/api";
 import { usePlayer } from "@/features/player";
 import { LibraryTrackRow } from "@/features/library";
+import { useSetting } from "@/lib/settings";
+import { SkeletonTrackRows } from "@/components/ui/Skeleton";
 
 /** One LibraryTrackRow: a 40px cover plus that row's comfortable padding. */
 const ROW_HEIGHT = 56;
+/** The same row under compact lists: a 36px cover and 4px of padding. */
+const COMPACT_ROW_HEIGHT = 44;
 
 const Reload = ({ onReload }: { onReload: () => void }) => (
   <button type="button" onClick={onReload} className="cursor-pointer text-primary hover:underline">
@@ -56,12 +60,17 @@ export const History = () => {
   // light every copy at once. Highlight only the first (newest) occurrence so
   // the list keeps the shared convention but lights one row.
   const playingIndex = currentSong ? list.findIndex((track) => track.videoId === currentSong.videoId) : -1;
+  const rowHeight = useSetting("compactLists") ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const virtualizer = useVirtualizer({
     count: list.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 12,
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -74,7 +83,7 @@ export const History = () => {
             <span className="icon-[solar--alt-arrow-left-linear]" aria-hidden="true" />
             Library
           </Link>
-          <h1 className="mt-2 text-2xl font-bold">History</h1>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight">History</h1>
           {list.length > 0 && (
             <p className="mt-1 text-sm text-primary-dark">
               {list.length} {list.length === 1 ? "song" : "songs"}
@@ -86,9 +95,8 @@ export const History = () => {
 
       <div ref={scrollRef} className="scrollbar flex-1 overflow-y-auto px-3 pb-8 sm:px-4">
         {songs === null && (
-          <div className="flex items-center gap-2 py-8 text-sm text-primary-dark" role="status">
-            <span className="icon-[solar--loader-linear] animate-spin text-base" aria-hidden="true" />
-            Loading recently played songs
+          <div role="status" aria-label="Loading recently played songs">
+            <SkeletonTrackRows count={12} album={false} />
           </div>
         )}
 

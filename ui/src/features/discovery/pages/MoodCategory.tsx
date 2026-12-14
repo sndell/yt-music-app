@@ -51,7 +51,7 @@ export const MoodCategory = () => {
             <span className="icon-[solar--alt-arrow-left-linear]" />
             Moods &amp; genres
           </Link>
-          <h1 className="mt-2 text-2xl font-bold">{category?.title ?? "Moods & genres"}</h1>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight">{category?.title ?? "Moods & genres"}</h1>
 
           {/* Rows outrank an error: a stale one must never cover playlists that
               did land. With nothing fetched, the error still speaks first. */}

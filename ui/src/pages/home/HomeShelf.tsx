@@ -8,7 +8,7 @@ import { RevealIcon, mediaScrimClass } from "@/components/ui/RevealIcon";
 import { isVideoMedia } from "@/components/ui/mediaFrame";
 import { SnapRow } from "@/components/ui/SnapRow";
 import { cn } from "@/util/cn";
-import { albumOpenId, itemKey } from "./homeItem";
+import { albumOpenId, itemKey, itemRoute } from "./homeItem";
 import { HomeSection } from "./HomeSection";
 
 /**
@@ -98,11 +98,13 @@ export const HomeCard = ({
         if (isPlaylist || (item.kind === "song" && item.videoId)) onOpenMenu(event.clientX, event.clientY);
       }}
       data-menu-open={menuOpen ? "true" : undefined}
+      data-prefetch={itemRoute(item) ?? undefined}
       className={cn("group shrink-0", video ? CARD_WIDTH.video : CARD_WIDTH.square)}
     >
       <div
         className={cn(
-          "relative overflow-hidden rounded-md bg-secondary",
+          "relative overflow-hidden bg-secondary transition-[translate,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_30px_-14px_rgb(0_0_0/0.9)]",
+          item.kind === "artist" ? "rounded-full" : "rounded-lg",
           video ? "aspect-video" : "aspect-square",
           playing && "ring-2 ring-accent"
         )}
@@ -175,11 +177,16 @@ export const HomeCard = ({
         type="button"
         onClick={onOpen}
         disabled={!canOpen}
-        className="mt-2 block w-full cursor-pointer text-left disabled:cursor-default"
+        className={cn("mt-2.5 block w-full cursor-pointer disabled:cursor-default", item.kind === "artist" ? "text-center" : "text-left")}
       >
         <span className="block truncate text-sm font-medium">{item.title}</span>
         {item.subtitle && (
-          <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-primary-dark">
+          <span
+            className={cn(
+              "mt-0.5 flex min-w-0 items-center gap-1 text-xs text-primary-dark",
+              item.kind === "artist" && "justify-center",
+            )}
+          >
             {item.explicit && <ExplicitBadge />}
             <span className="truncate">{item.subtitle}</span>
           </span>

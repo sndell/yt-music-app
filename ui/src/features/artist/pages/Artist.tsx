@@ -1,3 +1,4 @@
+import { SkeletonCollectionPage } from "@/components/ui/Skeleton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import type {
@@ -23,7 +24,7 @@ import { cn } from "@/util/cn";
 import { hexToRgba } from "@/util/hex_to_rgba";
 
 const seeAllClass =
-  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm text-primary-dark hover:underline disabled:cursor-default disabled:opacity-40 disabled:hover:no-underline";
+  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium text-primary-dark transition-colors duration-150 hover:text-primary disabled:cursor-default disabled:opacity-40";
 
 const RELEASES = [
   ["albums", "Albums"],
@@ -97,11 +98,7 @@ const PageFallback = ({ error, onReload }: { error: string | null; onReload: () 
     );
   }
 
-  return (
-    <div className="grid h-full place-items-center py-8" role="status">
-      <span className="icon-[solar--loader-linear] animate-spin text-2xl text-primary-dark" />
-    </div>
-  );
+  return <SkeletonCollectionPage layout="banner" />;
 };
 
 const SeeAllButton = ({ loading, onClick }: { loading: boolean; onClick: () => void }) => (
@@ -384,8 +381,8 @@ const RelatedArtistCard = ({ artist }: { artist: RelatedArtist }) => {
   const thumbnailUrl = artist.thumbnails?.[0]?.url;
 
   return (
-    <Link href={`/artist/${artist.browseId}`} aria-label={`Open ${artist.title}`} className="w-36 shrink-0 text-center sm:w-40">
-      <div className="aspect-square overflow-hidden rounded-full bg-secondary">
+    <Link href={`/artist/${artist.browseId}`} aria-label={`Open ${artist.title}`} className="group w-36 shrink-0 text-center sm:w-40">
+      <div className="aspect-square overflow-hidden rounded-full bg-secondary transition-[translate,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_30px_-14px_rgb(0_0_0/0.9)]">
         {thumbnailUrl && !failed ? (
           <img src={thumbnailUrl} alt="" onError={() => setFailed(true)} className="size-full object-cover" />
         ) : (
@@ -394,7 +391,7 @@ const RelatedArtistCard = ({ artist }: { artist: RelatedArtist }) => {
           </span>
         )}
       </div>
-      <span title={artist.title} className="mt-2 block truncate text-sm font-medium">
+      <span title={artist.title} className="mt-2.5 block truncate text-sm font-medium">
         {artist.title}
       </span>
     </Link>

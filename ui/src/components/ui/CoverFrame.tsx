@@ -4,6 +4,7 @@ import { cn } from "@/util/cn";
 import { useInlineThumbnail } from "@/components/ui/useInlineThumbnail";
 
 const SQUARE_SIZES = {
+  xs: "size-8",
   sm: "size-9",
   md: "size-10",
   lg: "size-11",

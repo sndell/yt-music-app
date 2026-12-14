@@ -4,17 +4,24 @@ import { Switch } from "@/components/ui/Switch";
 import { PyBridge } from "@/lib/api";
 import { saveCrossfadeSeconds, useCrossfadeSeconds } from "@/lib/crossfade";
 import { saveHorizontalNav, useHorizontalNav } from "@/lib/horizontalNav";
-import { cn } from "@/util/cn";
 import { Dot } from "@/components/ui/Dot";
+import { setSetting, useSettings } from "@/lib/settings";
+import { ShortcutSheet } from "@/features/player/components/ShortcutSheet";
 import type { DiscordPresenceStatus, UpdateStatus } from "@/lib/api/types";
 import { useUpdateStatus } from "@/lib/updateStatus";
 import { useSession } from "@/lib/session";
-import { SettingsAction, SettingsRow, SettingsSection } from "../components/SettingsSection";
+import { SettingsAction, SettingsChoice, SettingsRow, SettingsSection } from "../components/SettingsSection";
+import { AccentPicker } from "../components/AccentPicker";
 import { EqualizerSection } from "../components/EqualizerSection";
 import { ChangelogDialog } from "../components/ChangelogDialog";
 
 /** The lengths offered in Settings, in seconds. Zero leaves each song to end on its own. */
-const CROSSFADE_CHOICES = [0, 3, 6, 9, 12];
+const CROSSFADE_CHOICES = [0, 3, 6, 9, 12].map((seconds) => ({ value: seconds, label: seconds === 0 ? "Off" : `${seconds}s` }));
+
+const QUALITY_CHOICES = [
+  { value: "high" as const, label: "High" },
+  { value: "saver" as const, label: "Data saver" },
+];
 
 const notifyAuthChanged = () => {
   window.dispatchEvent(new Event("ytmusic-auth-changed"));
@@ -61,6 +68,8 @@ export const Settings = () => {
   const [updateStage, setUpdateStage] = useState<"idle" | "installing" | "restarting">("idle");
   const [installError, setInstallError] = useState<string | null>(null);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const settings = useSettings();
 
   const installUpdate = async () => {
     setInstallError(null);
@@ -198,6 +207,33 @@ export const Settings = () => {
 
             <SettingsSection title="Appearance">
               <SettingsRow
+                title="Accent colour"
+                description="Colours the progress bar, switches and the playing song. Match cover art follows the song that is playing."
+                below={<AccentPicker value={settings.accent} onChange={(accent) => void setSetting("accent", accent)} />}
+              />
+              <SettingsRow
+                title="Compact lists"
+                description="Shorter rows and smaller covers, so more songs fit on screen."
+                control={
+                  <Switch
+                    checked={settings.compactLists}
+                    onChange={(on) => void setSetting("compactLists", on)}
+                    label="Compact lists"
+                  />
+                }
+              />
+              <SettingsRow
+                title="Reduce motion"
+                description="Turns off animations and transitions. Changes still show at once."
+                control={
+                  <Switch
+                    checked={settings.reduceMotion}
+                    onChange={(on) => void setSetting("reduceMotion", on)}
+                    label="Reduce motion"
+                  />
+                }
+              />
+              <SettingsRow
                 title="Horizontal navigation"
                 description="Icon-only row at the top of the sidebar, so more playlists fit. Needs a window wide enough for the five icons."
                 control={
@@ -211,34 +247,85 @@ export const Settings = () => {
               />
             </SettingsSection>
 
-            <SettingsSection title="Audio">
-              <EqualizerSection />
+            <SettingsSection title="Playback">
+              <SettingsRow
+                title="Audio quality"
+                description="Data saver streams a smaller file. Worth it on a metered or slow connection."
+                control={
+                  <SettingsChoice
+                    label="Audio quality"
+                    value={settings.audioQuality}
+                    options={QUALITY_CHOICES}
+                    onChange={(quality) => void setSetting("audioQuality", quality)}
+                  />
+                }
+              />
+              <SettingsRow
+                title="Normalize volume"
+                description="Plays every song at about the same loudness, so a loud track does not jump out after a quiet one."
+                control={
+                  <Switch
+                    checked={settings.normalizeVolume}
+                    onChange={(on) => void setSetting("normalizeVolume", on)}
+                    label="Normalize volume"
+                  />
+                }
+              />
+              <SettingsRow
+                title="Resume where you left off"
+                description="Opens with your last queue and song, paused at the same spot. Press play to carry on."
+                control={
+                  <Switch
+                    checked={settings.resumeSession}
+                    onChange={(on) => void setSetting("resumeSession", on)}
+                    label="Resume where you left off"
+                  />
+                }
+              />
               <SettingsRow
                 title="Crossfade"
-                description="Starts the next song before this one ends and blends the two. Off plays every song to its end, with the next one loaded in advance so the gap between them is as short as it can be."
+                description="Blends the end of one song into the start of the next. Off plays every song to its end, with the next one loaded early so the gap stays short."
                 control={
-                  <div className="flex shrink-0 items-center gap-1">
-                    {CROSSFADE_CHOICES.map((seconds) => (
-                      <button
-                        key={seconds}
-                        type="button"
-                        onClick={() => void saveCrossfade(seconds)}
-                        disabled={crossfadeWorking}
-                        aria-pressed={crossfade === seconds}
-                        className={cn(
-                          "h-8 min-w-11 cursor-pointer rounded-full border px-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                          crossfade === seconds ? "border-accent bg-accent/15 text-accent" : "border-white/40 text-white hover:bg-white/10",
-                        )}
-                      >
-                        {seconds === 0 ? "Off" : `${seconds}s`}
-                      </button>
-                    ))}
-                  </div>
+                  <SettingsChoice
+                    label="Crossfade length"
+                    value={crossfade}
+                    options={CROSSFADE_CHOICES}
+                    disabled={crossfadeWorking}
+                    onChange={(seconds) => void saveCrossfade(seconds)}
+                  />
                 }
+              />
+              <EqualizerSection />
+              <SettingsRow
+                title="Keyboard shortcuts"
+                description="Space, the arrow keys and a few letters control playback. Press ? anywhere to see them."
+                control={<SettingsAction onClick={() => setShortcutsOpen(true)}>Show</SettingsAction>}
               />
             </SettingsSection>
 
             <SettingsSection title="Integrations">
+              <SettingsRow
+                title="Close to tray"
+                description="Closing the window keeps the music playing from the system tray. Quit from the tray icon."
+                control={
+                  <Switch
+                    checked={settings.closeToTray}
+                    onChange={(on) => void setSetting("closeToTray", on)}
+                    label="Close to tray"
+                  />
+                }
+              />
+              <SettingsRow
+                title="Song notifications"
+                description="A small Windows notification with the title and artist when a new song starts."
+                control={
+                  <Switch
+                    checked={settings.songNotifications}
+                    onChange={(on) => void setSetting("songNotifications", on)}
+                    label="Song notifications"
+                  />
+                }
+              />
               <SettingsRow
                 title="Discord"
                 description="Shows the current song on your Discord profile. The Discord desktop app has to be open."
@@ -281,6 +368,7 @@ export const Settings = () => {
           </div>
         </div>
       </div>
+      {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
       {changelogOpen && (
         <ChangelogDialog current={update?.current ?? ""} onClose={() => setChangelogOpen(false)} />
       )}

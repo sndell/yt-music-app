@@ -28,6 +28,7 @@ export const PlaylistRow = memo(({
   index,
   showAlbum,
   showAdded = false,
+  compact = false,
   menuOpen = false,
   selected = false,
   playing = false,
@@ -45,6 +46,8 @@ export const PlaylistRow = memo(({
   showAlbum: boolean;
   /** Adds the date-added column. On for playlists that carry an add time. */
   showAdded?: boolean;
+  /** Compact lists: smaller art and type, so more rows fit. */
+  compact?: boolean;
   /** Keeps the row in its hover state while its context menu is open. */
   menuOpen?: boolean;
   /** Part of a ctrl/shift-click selection over the list. */
@@ -178,25 +181,25 @@ export const PlaylistRow = memo(({
     cn("transition-colors", !track.isAvailable && "opacity-30"),
     <div
       className={cn(
-        "pointer-events-none relative flex h-full w-full items-center gap-4 px-4 transition-colors sm:px-6",
-        available && "group-hover:bg-white/[0.06]",
-        (menuOpen || selected) && "bg-white/[0.09]",
-        playing && "bg-white/[0.045]",
+        "pointer-events-none relative mx-2 flex h-full items-center gap-4 rounded-lg px-2 transition-colors duration-150 sm:mx-3 sm:px-3",
+        available && "group-hover:bg-white/[0.05]",
+        playing && "bg-white/[0.04]",
+        (menuOpen || selected) && "bg-white/[0.08]",
       )}
     >
       {playing && (
         <span
           aria-hidden="true"
-          className={cn("absolute inset-y-3 left-0 w-0.5 rounded-full", !tone && "bg-accent")}
+          className={cn("absolute left-0 w-[3px] rounded-full", compact ? "inset-y-3" : "inset-y-4", !tone && "bg-accent")}
           style={tone ? { backgroundColor: tone } : undefined}
         />
       )}
       <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 lg:grid-cols-[minmax(0,1fr)_5rem_3.5rem]">
-        <div className="flex min-w-0 items-center gap-3.5">
+        <div className={cn("flex min-w-0 items-center", compact ? "gap-3" : "gap-3.5")}>
           {index != null && (
             <span className="w-5 shrink-0 text-right text-[13px] tabular-nums text-primary-dark/70">{index}</span>
           )}
-          <CoverFrame thumbnails={track.thumbnails} size="lg" className="bg-primary-light">
+          <CoverFrame thumbnails={track.thumbnails} size={compact ? "xs" : "lg"} className="bg-primary-light">
             {available && (
               <span className={mediaScrimClass}>
                 <RevealIcon iconClassName="icon-[solar--play-bold] text-lg" />
@@ -208,10 +211,17 @@ export const PlaylistRow = memo(({
               className={cn("flex w-full min-w-0 items-center gap-1.5", playing && !tone && "text-accent")}
               style={playing && tone ? { color: tone } : undefined}
             >
-              <ScrollingText className="text-[15px] font-semibold">{track.title}</ScrollingText>
+              <ScrollingText className={cn("font-medium", compact ? "text-sm leading-tight" : "text-[15px]")}>
+                {track.title}
+              </ScrollingText>
               {track.isExplicit && <ExplicitBadge />}
             </span>
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-[13px] text-primary-dark">
+            <span
+              className={cn(
+                "flex w-full min-w-0 items-center gap-1.5 text-primary-dark",
+                compact ? "text-xs leading-tight" : "text-[13px]",
+              )}
+            >
               <span className="inline-flex min-w-0 items-center truncate">{artists}</span>
               {showAlbum && albumLink && (
                 <>

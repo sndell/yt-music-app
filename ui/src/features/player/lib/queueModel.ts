@@ -1,7 +1,7 @@
 /** The player's queue model: types, randomness and track conversions.
  *  Kept out of PlayerContext.tsx so the state file reads as state. */
 
-import type { LikeStatus, LyricLine, Track, WatchTrack, WatchTunerChip } from "@/lib/api";
+import type { LikeStatus, LyricLine, SavedSession, Track, WatchTrack, WatchTunerChip } from "@/lib/api";
 
 export type SongLyrics = {
   videoId: string;
@@ -68,6 +68,8 @@ export type PlayerContextType = {
   /** Video overlay drawn over the routed content. */
   videoOpen: boolean;
   toggleVideo: () => void;
+  /** Put a saved queue back, its song loaded paused at the saved position. */
+  restoreSession: (session: SavedSession) => void;
 };
 
 

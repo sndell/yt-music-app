@@ -8,6 +8,7 @@ import { CreatePlaylistDialog } from "@/components/ui/CreatePlaylistDialog";
 import { HomeRow } from "./home/HomeShelf";
 import { QuickPicks } from "./home/QuickPicks";
 import { albumOpenId } from "./home/homeItem";
+import { SkeletonBlock, SkeletonCardRow, SkeletonTrackRows } from "@/components/ui/Skeleton";
 
 const toTrack = (item: HomeItem): Track => ({
   videoId: item.videoId ?? "",
@@ -131,8 +132,22 @@ export const Home = () => {
         {error && <div className="mb-3 text-sm text-red-400">{error}</div>}
 
         {shelves === null && (
-          <div className="grid place-items-center py-8" role="status">
-            <span className="icon-[solar--loader-linear] animate-spin text-2xl text-primary-dark" />
+          <div className="flex flex-col gap-10" role="status" aria-label="Loading home">
+            <div>
+              <SkeletonBlock className="mb-4 h-5 w-36 rounded-full" />
+              <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2 xl:grid-cols-3">
+                {[0, 1, 2].map((column) => (
+                  <SkeletonTrackRows
+                    key={column}
+                    count={4}
+                    album={false}
+                    className={column === 1 ? "max-lg:hidden" : column === 2 ? "max-xl:hidden" : undefined}
+                  />
+                ))}
+              </div>
+            </div>
+            <SkeletonCardRow />
+            <SkeletonCardRow round />
           </div>
         )}
 
@@ -146,15 +161,9 @@ export const Home = () => {
         )}
 
         {hasContent && (
-          <div className="flex flex-col gap-6">
-            {shelves.map((shelf, index) => (
+          <div className="flex flex-col gap-10">
+            {shelves.map((shelf) => (
               <Fragment key={shelf.title}>
-                {index > 0 && (
-                  <div
-                    aria-hidden="true"
-                    className="h-px bg-linear-to-r from-transparent via-white/15 to-transparent"
-                  />
-                )}
                 {shelf.layout === "row" ? (
                   <HomeRow
                     shelf={shelf}

@@ -51,7 +51,7 @@ export const SidebarList = () => {
     [applyOrderMap, playlists],
   );
   const { playPlaylist, queuePlaylist, trueShufflePlaylist } = usePlayer();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
   const listRef = useRef<HTMLDivElement>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const activeIdRef = useRef<string | null>(null);
@@ -341,6 +341,7 @@ export const SidebarList = () => {
                 <PlaylistSidebarItem
                   playlist={playlist}
                   active={phase === "open" && preview?.playlistId === playlist.playlistId}
+                  current={location === `/playlist/${playlist.playlistId}`}
                   menuOpen={menu?.playlistId === playlist.playlistId}
                   onOpen={() => navigate(`/playlist/${playlist.playlistId}`)}
                   onOpenMenu={(x, y) => {
@@ -459,12 +460,15 @@ const measureAnchor = (rect: DOMRect): PreviewAnchor => {
 const PlaylistSidebarItem = ({
   playlist,
   active,
+  current = false,
   menuOpen = false,
   onOpen,
   onOpenMenu,
 }: {
   playlist: PlaylistSummary;
   active: boolean;
+  /** This playlist's page is the one open. */
+  current?: boolean;
   /** Keeps the row in its hover state while its context menu is open. */
   menuOpen?: boolean;
   onOpen: () => void;
@@ -478,6 +482,8 @@ const PlaylistSidebarItem = ({
     <button
       type="button"
       data-playlist-id={playlist.playlistId}
+      data-prefetch={`/playlist/${playlist.playlistId}`}
+      aria-current={current ? "page" : undefined}
       onClick={() => {
         if (consumeDragClick()) return;
         onOpen();
@@ -489,10 +495,11 @@ const PlaylistSidebarItem = ({
       aria-label={playlist.title}
       data-menu-open={menuOpen ? "true" : undefined}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg p-1.5 text-left text-sm text-primary-dark lg:transition-colors hover:bg-primary-light hover:text-primary max-lg:justify-center max-lg:hover:bg-transparent",
+        "flex w-full min-w-0 items-center gap-2.5 rounded-lg p-1.5 text-left text-sm text-primary-dark lg:transition-colors lg:duration-150 hover:bg-white/[0.05] hover:text-primary max-lg:justify-center max-lg:hover:bg-transparent",
         "cursor-pointer",
-        "data-[menu-open=true]:bg-primary-light data-[menu-open=true]:text-primary max-lg:data-[menu-open=true]:bg-transparent",
-        active && "max-lg:bg-primary-light max-lg:text-primary",
+        "data-[menu-open=true]:bg-white/[0.07] data-[menu-open=true]:text-primary max-lg:data-[menu-open=true]:bg-transparent",
+        current && "text-primary lg:bg-white/[0.07]",
+        active && "max-lg:bg-white/[0.07] max-lg:text-primary",
       )}
     >
       {thumbnailUrl && !failed ? (
@@ -501,7 +508,10 @@ const PlaylistSidebarItem = ({
           alt=""
           draggable={false}
           onError={() => setFailed(true)}
-          className="size-12 shrink-0 rounded-md object-cover"
+          className={cn(
+            "size-12 shrink-0 rounded-md object-cover transition-[box-shadow] duration-150",
+            current && "max-lg:ring-2 max-lg:ring-white/25",
+          )}
         />
       ) : (
         <div className="grid size-12 shrink-0 place-items-center rounded-md bg-primary-light">
@@ -509,7 +519,7 @@ const PlaylistSidebarItem = ({
         </div>
       )}
       <span className="hidden min-w-0 flex-1 flex-col lg:flex">
-        <span className="truncate">{playlist.title}</span>
+        <span className={cn("truncate", current ? "font-medium text-primary" : "text-primary/90")}>{playlist.title}</span>
         {songsLabel && <span className="truncate text-xs text-primary-dark">{songsLabel}</span>}
       </span>
     </button>

@@ -212,7 +212,7 @@ export const Search = () => {
 
   const CardSection = ({ title, items }: { title: string; items: SearchResult[] }) => (
     <section className="group/snap min-w-0">
-      <h2 className="mb-1 text-xl font-bold">{title}</h2>
+      <h2 className="mb-1 text-xl font-semibold tracking-tight">{title}</h2>
       <SnapRow>{items.map(cardFor)}</SnapRow>
     </section>
   );
@@ -255,7 +255,7 @@ export const Search = () => {
         {top && <TopResult result={top} onSelect={() => openResult(top)} />}
         {songs.length > 0 && (
           <section>
-            <h2 className="mb-2 text-xl font-bold">Songs</h2>
+            <h2 className="mb-2 text-xl font-semibold tracking-tight">Songs</h2>
             {renderTrackList(songs)}
           </section>
         )}
@@ -273,7 +273,7 @@ export const Search = () => {
       <div className="scrollbar flex-1 overflow-y-auto">
         <div className="p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="min-w-0 truncate text-2xl font-bold">
+            <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight">
               {query ? (
                 <>
                   Results for <span className="text-primary-dark">“{query}”</span>

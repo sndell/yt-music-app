@@ -45,7 +45,7 @@ export const Explore = () => {
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="scrollbar flex-1 overflow-y-auto">
         <div className="p-4 sm:p-6">
-          <h1 className="text-2xl font-bold">Explore</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Explore</h1>
           <ExploreLinks />
           {/* Sections outrank an error: a stale one must never cover rows that
               did land. With nothing fetched, the error still speaks first. */}

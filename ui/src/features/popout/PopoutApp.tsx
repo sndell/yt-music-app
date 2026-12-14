@@ -6,6 +6,7 @@ import { PlaylistProvider } from "@/features/playlist/hooks/usePlaylist.tsx";
 import { PyBridge } from "@/lib/api";
 import type { PopoutPrefs } from "@/lib/api/types";
 import { useVibrantCover } from "@/features/player/lib/coverAccent";
+import { useAppearance } from "@/lib/useAppearance";
 import { hexToRgba } from "@/util/hex_to_rgba";
 import { cn } from "@/util/cn";
 import { POPOUT_CHANNEL, type PopoutCommand, type PopoutMessage, type PopoutState, EMPTY_POPOUT_STATE } from "./lib/channel";
@@ -68,6 +69,8 @@ export const PopoutApp = () => {
   const cover = coverOf(state.song);
   const sampleUrl = state.song?.thumbnails?.find((thumb) => thumb.url?.startsWith("data:"))?.url;
   const accent = useVibrantCover(cover, state.song?.videoId, sampleUrl);
+  // Settings are read from the backend here too, so both windows share an accent.
+  useAppearance(accent);
 
   const togglePinned = async () => {
     const result = await PyBridge.setPopoutPinned(!pinned);

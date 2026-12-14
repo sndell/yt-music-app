@@ -62,12 +62,12 @@ const NavSearch = ({ horizontalNav, active }: { horizontalNav: boolean; active: 
       aria-label="Search"
       onClick={() => (active ? closeSideSearch() : openSideSearch())}
       className={cn(
-        "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 transition-colors max-lg:justify-center max-lg:px-2",
+        "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 max-lg:justify-center max-lg:px-2",
         horizontalNav && "lg:flex-1 lg:justify-center",
-        isActive ? "text-primary-light bg-primary-light" : "text-primary-dark hover:text-primary hover:bg-primary-light",
+        isActive ? "bg-white/[0.08] font-medium text-primary" : "text-primary-dark hover:bg-white/[0.05] hover:text-primary",
       )}
     >
-      <span className="icon-[solar--magnifer-linear] text-lg" />
+      <span className="icon-[solar--magnifer-linear] text-xl" />
       {!horizontalNav && <span className="hidden lg:inline">Search</span>}
     </button>
   );
@@ -100,13 +100,13 @@ const SidebarItem = ({
       title={text}
       aria-label={text}
       className={cn(
-        "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 transition-colors max-lg:justify-center max-lg:px-2",
+        "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors duration-150 max-lg:justify-center max-lg:px-2",
         iconOnly && "lg:flex-1 lg:justify-center",
-        isActive ? "text-primary-light bg-primary-light" : "text-primary-dark hover:text-primary hover:bg-primary-light",
+        isActive ? "bg-white/[0.08] font-medium text-primary" : "text-primary-dark hover:bg-white/[0.05] hover:text-primary",
       )}
     >
       <span className="relative inline-block">
-        <span className={cn("text-lg", icon)} />
+        <span className={cn("text-xl", icon)} />
         {dot && <Dot className="absolute -right-1 -top-0.5" />}
       </span>
       {!iconOnly && <span className="hidden lg:inline">{text}</span>}

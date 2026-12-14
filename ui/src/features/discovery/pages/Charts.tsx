@@ -45,7 +45,7 @@ export const Charts = () => {
         <div className="p-4 sm:p-6">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold">Charts</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Charts</h1>
               <p className="mt-1 text-sm text-primary-dark">YouTube Music's top songs, videos and artists</p>
             </div>
             {codes.length > 0 && (
@@ -88,7 +88,7 @@ export const Charts = () => {
             <div className="mt-4 flex flex-col gap-8">
               {sections.map((section) => (
                 <section key={section.key} className="min-w-0">
-                  <h2 className="text-xl font-bold">{section.title}</h2>
+                  <h2 className="text-xl font-semibold tracking-tight">{section.title}</h2>
                   <div className="mt-3">
                     <PlaylistGrid playlists={section.playlists} />
                   </div>
@@ -96,7 +96,7 @@ export const Charts = () => {
               ))}
               {artists.length > 0 && (
                 <section className="min-w-0">
-                  <h2 className="text-xl font-bold">Artists</h2>
+                  <h2 className="text-xl font-semibold tracking-tight">Artists</h2>
                   <div className="mt-3">
                     <ChartArtistList artists={artists} />
                   </div>

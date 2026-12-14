@@ -22,10 +22,17 @@ export const rampVolumes = ({
   lengthMs,
   onFrame,
   onComplete,
+  timer = false,
 }: {
   lengthMs: number;
   onFrame: (progress: number) => void;
   onComplete: () => void;
+  /**
+   * Step on a timer instead of animation frames. A hidden or minimized window
+   * gets no frames, so a ramp that must finish there (the sleep timer, with the
+   * window in the tray) cannot wait for them.
+   */
+  timer?: boolean;
 }): Ramp => {
   let frame = 0;
   let running = true;
@@ -40,16 +47,23 @@ export const rampVolumes = ({
       onComplete();
       return;
     }
-    frame = requestAnimationFrame(step);
+    schedule();
   };
 
-  if (lengthMs > 0) frame = requestAnimationFrame(step);
+  const schedule = () => {
+    frame = timer ? window.setTimeout(step, 50) : requestAnimationFrame(step);
+  };
+
+  if (lengthMs > 0) schedule();
   else step();
 
   return {
     cancel() {
       running = false;
-      if (frame) cancelAnimationFrame(frame);
+      if (frame) {
+        if (timer) window.clearTimeout(frame);
+        else cancelAnimationFrame(frame);
+      }
       frame = 0;
     },
   };
