@@ -136,7 +136,7 @@ Each argument after the method is one argument, parsed as JSON when it parses an
 .\desktop\build.ps1
 ```
 
-That runs `.\check.ps1`, `vite build --base ./` (the Tauri CLI's `beforeBuildCommand`), then a release build of `desktop/app` with the page embedded and no installer. The exe lands in `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`, about 16 MB; older builds stay in their folders. The release profile uses LTO, so a cold build takes minutes.
+That runs `.\check.ps1`, `vite build --base ./` (the Tauri CLI's `beforeBuildCommand`), then a release build of `desktop/app` with the page embedded and no installer. The exe lands in `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`, about 18 MB; older builds stay in their folders. The release profile uses LTO, so a cold build takes minutes.
 
 The exe has no console. It logs to `%LOCALAPPDATA%\YTMusic\ytmusic.log` and keeps all state in that folder, the same one the Python build used, so an upgrade keeps the sign-in, `preferences.json` and the WebView2 profile.
 

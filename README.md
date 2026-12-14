@@ -14,7 +14,7 @@ A Windows desktop client for [YouTube Music](https://music.youtube.com). Sign in
 
 Get the latest version from the [Releases page](https://github.com/sndell/yt-music-app/releases). Each release is a single `YTMusic.exe` for Windows 10 or later. It needs the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which current Windows 11 already has.
 
-Version 2 is a rebuild in Rust on [Tauri](https://tauri.app). It replaces the Python build with the same interface, a smaller exe (about 16 MB) and a faster start: the page is up in about half a second. An upgrade keeps your sign-in, settings and equalizer.
+Version 2 is a rebuild in Rust on [Tauri](https://tauri.app). It replaces the Python build with the same interface, a smaller exe (about 18 MB) and a faster start: the page is up in about half a second. An upgrade keeps your sign-in, settings and equalizer.
 
 ## Features
 
