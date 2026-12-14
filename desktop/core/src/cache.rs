@@ -57,7 +57,7 @@ family!(LYRICS_TRANSLATED, "lyrics-translated", WEEK, 0, 1);
 family!(TUNER, "tuner", DAY / 2, 0, 1);
 family!(TEMPO, "tempo", 4 * WEEK, 0, 1);
 family!(THUMB, "thumb", DAY, 0, 1);
-family!(COLOR, "color", 4 * WEEK, 0, 1);
+family!(COLOR, "color", 4 * WEEK, 0, 4);
 family!(SONG_INFO, "song-info", HOUR, 0, 1);
 
 #[derive(Debug, Clone)]
@@ -84,11 +84,12 @@ pub struct Store {
     root: PathBuf,
     memory: Mutex<HashMap<String, (u64, Entry)>>,
     tick: Mutex<u64>,
+    pending: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 impl Store {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, memory: Mutex::new(HashMap::new()), tick: Mutex::new(0) }
+        Self { root, memory: Mutex::new(HashMap::new()), tick: Mutex::new(0), pending: Mutex::new(Vec::new()) }
     }
 
     fn key(family: &Family, id: &str) -> String {
@@ -154,7 +155,7 @@ impl Store {
         self.remember(key, entry);
         // The disk write leaves the caller's path: a big library list is
         // several megabytes and nothing waits for it.
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
@@ -163,6 +164,17 @@ impl Store {
                 let _ = std::fs::rename(&tmp, &path);
             }
         });
+        let mut pending = self.pending.lock();
+        pending.retain(|h| !h.is_finished());
+        pending.push(handle);
+    }
+
+    /// Wait for background disk writes, before a short-lived process exits.
+    pub fn flush(&self) {
+        let pending: Vec<_> = std::mem::take(&mut *self.pending.lock());
+        for handle in pending {
+            let _ = handle.join();
+        }
     }
 
     pub fn drop(&self, family: &Family, id: &str) -> bool {

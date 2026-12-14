@@ -45,6 +45,7 @@ async fn main() {
     } else {
         core.call(&method, params).await
     };
+    core.store.flush();
     match result {
         Ok(value) => println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default()),
         Err(e) => {

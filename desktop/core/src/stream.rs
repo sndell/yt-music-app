@@ -97,11 +97,15 @@ async fn signature_timestamp(core: &Arc<Core>) -> Option<i64> {
     Some(sts)
 }
 
-/// Fetch what a cold first song would otherwise wait for: the visitor id
-/// and the signature timestamp.
+/// Fetch what a cold first song would otherwise wait for (the visitor id and
+/// the signature timestamp) and the session check every account read
+/// waits on, all at once.
 pub async fn warm(core: &Arc<Core>) {
-    let _ = core.client.visitor_id().await;
-    let _ = signature_timestamp(core).await;
+    let _ = tokio::join!(
+        core.client.visitor_id(),
+        signature_timestamp(core),
+        crate::methods::session::authenticated(core),
+    );
 }
 
 fn audio_formats(data: &Value) -> Vec<&Value> {
