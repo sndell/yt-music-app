@@ -12,6 +12,8 @@ type InternalApi = {
 declare global {
   interface Window {
     pywebview?: { api: ShippedApi & InternalApi };
+    /** Injected by the Tauri shell before any page script; its presence is how the transport picks Tauri. */
+    __TAURI_INTERNALS__?: unknown;
     pythonEvent?: (action: string, payload?: unknown) => void;
   }
   interface WindowEventMap {

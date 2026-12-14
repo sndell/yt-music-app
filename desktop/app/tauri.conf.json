@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "YTMusic",
+  "mainBinaryName": "YTMusic",
+  "identifier": "com.sndell.ytmusic",
+  "build": {
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../../ui/dist",
+    "beforeDevCommand": {
+      "script": "pnpm exec vite --config vite.config.ts --port 1420 --strictPort",
+      "cwd": "../../ui",
+      "wait": false
+    },
+    "beforeBuildCommand": {
+      "script": "pnpm exec vite build --base ./",
+      "cwd": "../../ui"
+    }
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}

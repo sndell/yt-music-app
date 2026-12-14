@@ -3,6 +3,10 @@ name = "ytmusic"
 version.workspace = true
 edition.workspace = true
 
+[[bin]]
+name = "YTMusic"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -12,12 +16,21 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+reqwest.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
 simplelog = "0.12"
 souvlaki = "0.8"
 discord-rich-presence = "0.2"
+futures-util = "0.3"
+base64 = "0.22"
+url = "2"
+regex = "1"
+# The dev control surface; the core already builds it for the audio proxy.
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query"] }
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
