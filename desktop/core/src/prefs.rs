@@ -38,7 +38,7 @@ fn gain(value: Option<&Value>) -> Option<f64> {
 pub fn default_settings() -> Map<String, Value> {
     let defaults = json!({
         // Accent hue for the UI, a `#rrggbb` string or "auto" to follow the cover.
-        "accent": "#ff4e6a",
+        "accent": "#e5484d",
         // Closing the main window keeps playing in the tray.
         "closeToTray": false,
         // A Windows notification when a new song starts while the window is hidden.
