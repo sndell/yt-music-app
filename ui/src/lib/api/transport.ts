@@ -22,10 +22,18 @@ function errorMessage(err: unknown): string {
   return String(err);
 }
 
+/**
+ * Methods replaced from the page (`window.pywebview.api.<name> = async () => ...`).
+ * A stub lets a write path run its real UI code while the account sees nothing,
+ * so every call checks here before it reaches Rust. A reload drops them.
+ */
+const stubs = new Map<string, (...args: unknown[]) => unknown>();
+
 async function callTauri<M extends ApiMethodName>(method: M, args: unknown[]): Promise<Result<ApiResponse<M>>> {
   try {
     log("info", `Calling ${method}`, args);
-    const result = await invoke<ApiResponse<M>>("api", { method, args });
+    const stub = stubs.get(method);
+    const result = stub ? ((await stub(...args)) as ApiResponse<M>) : await invoke<ApiResponse<M>>("api", { method, args });
     log("info", `${method} returned`, result);
     return { success: true, data: result };
   } catch (err) {
@@ -74,15 +82,24 @@ function mirrorDragRegions(): void {
 
 /**
  * Code that still reaches for `window.pywebview.api` (the dev renderer log)
- * gets the same methods routed through the Tauri command.
+ * gets the same methods routed through the Tauri command. Assigning a method
+ * installs a stub, and deleting it restores the real one.
  */
 function installPywebviewShim(): void {
   if (window.pywebview) return;
   const api = new Proxy(
     {},
     {
-      get: (_target, name) =>
-        typeof name === "string" ? (...args: unknown[]) => invoke("api", { method: name, args }) : undefined,
+      get: (_target, name) => {
+        if (typeof name !== "string") return undefined;
+        return stubs.get(name) ?? ((...args: unknown[]) => invoke("api", { method: name, args }));
+      },
+      set: (_target, name, value) => {
+        if (typeof name !== "string" || typeof value !== "function") return false;
+        stubs.set(name, value as (...args: unknown[]) => unknown);
+        return true;
+      },
+      deleteProperty: (_target, name) => typeof name === "string" && stubs.delete(name),
     },
   );
   window.pywebview = { api: api as NonNullable<Window["pywebview"]>["api"] };

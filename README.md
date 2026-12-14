@@ -12,76 +12,72 @@ A Windows desktop client for [YouTube Music](https://music.youtube.com). Sign in
 
 ## Download
 
-Grab the latest version from the [Releases page](https://github.com/sndell/yt-music-app/releases). Each release is a single `YTMusic.exe` (onefile) for Windows 10 or later with the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+Get the latest version from the [Releases page](https://github.com/sndell/yt-music-app/releases). Each release is a single `YTMusic.exe` for Windows 10 or later. It needs the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which current Windows 11 already has.
+
+Version 2 is a rebuild in Rust on [Tauri](https://tauri.app). It replaces the Python build with the same interface, a smaller exe (about 16 MB) and a faster start: the page is up in about half a second. An upgrade keeps your sign-in, settings and equalizer.
 
 ## Features
 
-- Home shelves of songs, albums, and playlists, tinted from the cover art
-- Playlist, album, and artist pages, with your playlists listed in the sidebar
-- Playback of the song's own audio stream: seek, volume, shuffle, and repeat. A Premium account plays YouTube Music's high-quality stream, about 256 kbps, when that file is offered
-- A queue with what already played, what is playing, and what is next
-- Queue styles: pick a style (All, Workout, Party, Focus, ...) to retune the up-next list without interrupting the current song
-- Drag to reorder the queue, and reorder tracks in your own playlists
-- Track actions: start a mix, play next, or add to the queue
-- An audio equalizer: ten bands, a 150 Hz bass and a 6 kHz treble shelf, and a manual preamp, running inside the player
-- A crossfade that starts the next song N seconds before this one ends, preloading it so the hand-over costs no network
-- An always-on-top popout player: a small frameless window with the queue, lyrics and related songs while the main window stays in the background
-- Like and dislike, written back to your YouTube Music account
-- Pages paint from cache instantly, then refresh in the background
-- Discord Rich Presence for the song that is playing
-- Windows media keys for play, pause, next, and previous, including when the window is in the background
+- Home, Explore, Charts, Moods & genres and History, with shelves tinted from the cover art
+- Playlist, album and artist pages, with your playlists in the sidebar
+- Search across songs, albums, artists and playlists
+- Your library: songs, albums and artists, in lists that stay fast at thousands of rows
+- A queue of what played, what is playing and what is next. Drag to reorder it, or pick a style (All, Workout, Party, Focus, ...) to retune what comes next without stopping the song
+- Lyrics that follow the song line by line, and a translation into the language you pick
+- A Now Playing view: big cover art and lyrics, filling the window
+- An equalizer: ten bands, bass and treble shelves and a manual preamp
+- Crossfade, volume levelling between songs, and a data-saver stream for slow connections
+- A sleep timer that stops after a set time or at the end of the song
+- Pick up where you left off: the last queue and position come back on the next start
+- Keyboard shortcuts. Press `?` to see them all
+- An always-on-top mini player with the queue, lyrics and related songs
+- Like, dislike, save albums, and build and edit your own playlists, all written back to your account
+- A choice of accent colour, compact lists, reduced motion, song-change notifications and closing to the tray
+- Windows media keys and the media overlay, Discord Rich Presence, and in-app updates from GitHub releases
 
-## Requirements
+Pages open from a local cache at once and refresh behind the scenes. The next song's stream is fetched before it starts, and a page's data is fetched when you point at its link, so most clicks show content with no wait.
 
-- Windows 10 or later, with the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already present on current Windows 11)
-- [Python 3.15](https://www.python.org/downloads/)
+## Requirements for development
+
+- Windows 10 or later with the WebView2 runtime
+- [Rust](https://rustup.rs) (stable, with the MSVC toolchain)
 - [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/)
 
 ## Run in development
 
-Install the UI dependencies and create the Python environment once:
-
 ```powershell
-cd ui
-pnpm install
-cd ..\app
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\desktop\dev.ps1
 ```
 
-From the repo root, start the window:
+That installs the UI packages when they are missing, starts Vite on port 1420 and opens a debug build of the window against it. UI edits refresh in place; a Rust edit rebuilds and restarts the window. Sign-in, settings, the cache, the WebView2 profile and the log live in `desktop\.data` (or `-DataDir <path>`).
+
+Sign in from **Settings**. The app opens YouTube Music in a window, waits until you are signed in, and keeps the cookies it needs.
+
+`.\desktop\devctl.ps1` drives a running dev window: `health`, `call <method> '[args]'`, `eval "<js>"` and `logs`. The `ytm` binary runs any API method with no window at all:
 
 ```powershell
-.\start.ps1
+cargo run -q --manifest-path desktop\Cargo.toml -p ytm-core --bin ytm -- search "daft punk"
 ```
 
-`start.ps1` runs `app/main.py`. In dev that process picks a free port, starts the Vite server on it in its own console window, and opens the webview at `http://localhost:<port>`, so there is no second terminal to run. The port is printed in the Python terminal, and each run gets its own, so several checkouts can run at the same time. Closing the window stops Vite too. A frozen build serves the packaged `ui/dist` instead and starts no server.
-
-Sign in from **Settings**. The app opens YouTube Music, waits until you are logged in, and stores the request it needs. Auth, the WebView2 profile, and the cache stay in the `app` folder while you are developing.
-
-## Build
-
-From the repo root:
+## Check and build
 
 ```powershell
-.\build\build.ps1
+.\check.ps1             # Rust tests, clippy, tsc and eslint, the same as CI
+.\desktop\build.ps1     # the checks, then the release exe
 ```
 
-That typechecks the UI, builds it with the base path the packaged page needs, and runs PyInstaller. The result is `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`. Each build keeps its own folder.
-
-The exe has no console. Logs go to `%LOCALAPPDATA%\YTMusic\ytmusic.log`. The WebView2 profile, auth file, and cache live in that same folder.
+The release build lands in `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`, with older builds left in their folders. The exe keeps its state in `%LOCALAPPDATA%\YTMusic`, the same folder the Python build used, and logs to `ytmusic.log` there.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `start.ps1` | Starts the window; the Python process starts the Vite server for dev |
-| `app/` | The desktop window, YouTube Music API, and Windows media keys |
-| `docs/screenshot.png` | README image |
+| `desktop/core/` | `ytm-core`: the YouTube Music client, cache, audio streams, lyrics, settings and updates. No Tauri, so it is testable on its own |
+| `desktop/app/` | The Tauri window: the bridge to the UI, sign-in, tray, media keys, Discord, the mini player and the dev control server |
+| `desktop/*.ps1` | Run in dev, drive a running window, build a release |
 | `ui/` | The React interface (Vite, TypeScript, Tailwind) |
-| `build/build.ps1` | UI build plus the onefile exe |
-| `build/YTMusic.spec` | PyInstaller spec used by the build script |
-| `build/dist/` | Dated onefile builds. Older folders are left in place |
+| `app/`, `build/`, `start.ps1` | The previous Python build, kept for reference |
+| `docs/` | README images |
 
 YTMusic is an independent client. It is not affiliated with YouTube or Google.
 

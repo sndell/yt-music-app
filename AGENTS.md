@@ -1,19 +1,21 @@
 # Agent notes
 
-YTMusic is a Windows desktop client for YouTube Music. The UI is Vite in `ui`, the desktop window is Python (`app/main.py`, pywebview), and the two talk over `window.pywebview.api`. That object exists only inside the desktop window. A browser tab on the Vite port does not have it.
+YTMusic is a Windows desktop client for YouTube Music. Version 2 is a Rust app on Tauri v2: the UI is Vite in `ui`, the window is `desktop/app`, and everything that talks to YouTube lives in `desktop/core` (the `ytm-core` crate), which has no Tauri in it. The page calls Rust through one Tauri command, `api`, which only exists inside the desktop window. A browser tab on the Vite port does not have it; open `http://localhost:1420/?mock` there for the dev mock backend instead.
+
+The Python build (`app/`, `build/`, `start.ps1`) is still in the repo as a reference for behaviour. It no longer ships. Much of the knowledge in **App notes** below was learned on it and still holds for the port, which uses the same method names.
 
 These notes are good defaults, not hard rules. The developer's request wins over anything here. When a rule fights the task in front of you, say so instead of breaking it quietly.
 
 ## Glossary
 
-- **window** is the pywebview process running `app/main.py`.
-- **UI** is the React app in `ui`, loaded from Vite in dev and from `ui/dist` in a frozen build.
-- **bridge** is `ui/src/lib/api/transport.ts` plus the generated `ui/src/lib/api/generated/bridge.ts`. The transport calls Python through `window.pywebview.api` and wraps the result in `{ success, data }`; the wrapper list is generated.
-- **API method** is a public Python method on `MusicApi` or `Api` that carries an `@api.read`, `@api.write` or `@api.internal` declaration. The UI reaches it only when the declaration says so.
-- **contract** is those declarations, generated into `ui/src/lib/api/generated/` and paired with the hand-written payload shapes in `ui/src/lib/api/types.ts`.
-- **event** is a Python-to-UI push through `WebViewController.dispatch_event`, which calls `window.pythonEvent`.
-- **data_dir()** is where state lives: `app/` in dev, `%LOCALAPPDATA%\YTMusic` in a frozen build.
-- **frozen build** is the PyInstaller exe. It serves the packaged UI and starts no dev server.
+- **window** is the Tauri process built from `desktop/app`, the `YTMusic.exe`.
+- **core** is `desktop/core`: the InnerTube client, the cache, audio streams, lyrics, settings and updates. `Core::call(method, args)` in `core/src/api.rs` is the one entry point.
+- **UI** is the React app in `ui`, loaded from Vite in dev and embedded in the exe in a release build.
+- **bridge** is `ui/src/lib/api/transport.ts` plus `ui/src/lib/api/generated/bridge.ts`. The transport calls `invoke("api", { method, args })` and wraps the result in `{ success, data }`. It also installs a `window.pywebview.api` shim so old code and the dev surface can reach methods the way they used to.
+- **API method** is a name `Core::dispatch` in `core/src/api.rs` (or `bridge::call` in `app/src/bridge.rs`, for window-only methods such as media controls, the popout and sign-in) answers. The UI's list is `ui/src/lib/api/generated/methods.ts`; despite the folder name it is maintained by hand now.
+- **contract** is that list plus the payload shapes in `ui/src/lib/api/types.ts`. `desktop/core/tests/contract.rs` checks the list against both Rust match arms.
+- **event** is a Rust-to-UI push through `ytm_core::events::dispatch(name, payload)`, emitted to the main window as the Tauri event `app-event`, which `ui/src/lib/pythonEvents.ts` hands to `window.pythonEvent`. Subscribe with `onPythonEvent` from that module.
+- **data dir** is where state lives: `desktop/.data` in a debug build, `%LOCALAPPDATA%\YTMusic` in a release build, or `$env:YTM_DATA_DIR`. The cache is `<data dir>\cache-rs`, the log `<data dir>\ytmusic.log`, the WebView2 profile `<data dir>\webview-data`.
 - **library** is the signed-in user's collection read back from YouTube Music.
 
 ## Never destroy what the user has
@@ -43,18 +45,19 @@ The stub note in **Dev control surface** is how a write becomes a two-way door: 
 
 ## The ways to hurt yourself here
 
-1. **Killing by pattern.** Another window may be running on this machine, and both have this repo's path in their command line. Never `Get-Process` or `taskkill` a PID you found by matching a name or path. Kill only the Vite process the window spawned, by the PID `app/dev/vite.py` already holds.
-2. **Fighting over the WebView2 profile.** The profile folder is `app/webview-data`, one per checkout. WebView2 refuses two processes on one folder, so a second window in the same checkout has to point somewhere else. `start.ps1` refuses to start a second one and `cli.py stop` ends the first.
+1. **Killing by pattern.** Another window may be running on this machine, a release exe or a dev build from another checkout. Never `Get-Process` or `taskkill` a PID you found by matching a name or path. Close a dev window with `.\desktop\devctl.ps1 call quit_app`, or stop the `dev.ps1` shell you started.
+2. **Fighting over port 1420.** `desktop/app/tauri.conf.json` starts Vite on 1420 with `--strictPort`, so only one dev window runs at a time on this machine. A second `dev.ps1` fails at Vite. Stop the first one rather than hunting for the process on the port.
 3. **Writing to the account.** See **Never destroy what the user has**.
 
 ## Hit every surface
 
 The most common defect here is a change that works on the one path you tried and is missing everywhere else. Before you call a change done, walk this list and name what applied:
 
-- **A new API method.** It needs the Python method, an entry in `ApiMethods` in `ui/src/lib/api/types.ts`, and a wrapper in `PyBridge` in `ui/src/lib/api/bridge.ts`. `.\check.ps1` names whichever one is missing, and `tsc -b` fails on a wrong name in the bridge.
-- **A Python to UI event.** It needs `WebViewController.dispatch_event` on the Python side and a name in `ui/src/features/player/lib/appEvents.ts` on the UI side, which `.\check.ps1` compares against the media-key map plus every literal `dispatch_event` name in `app/`. Subscribe with `onPythonEvent` from `ui/src/lib/pythonEvents.ts`, never by assigning `window.pythonEvent`: that module owns the hook, and the player and the session store both listen.
-- **Cached data.** One payload family per cache kind lives in `app/contract/cache.py`: its name, its TTL, and the shape of what it stores. The version in every key is a hash of that shape, so adding a field changes the key with no bump to remember, and `store.write` refuses a payload that does not match. Never build a key or touch `diskcache` anywhere else; `.\check.ps1` fails on both.
-- **The frozen build.** The packaged page runs without Vite and without `import.meta.env.DEV`. A change that only works under Vite is not finished.
+- **A new API method.** It needs a match arm in `Core::dispatch` (`desktop/core/src/api.rs`), or in `bridge::call` (`desktop/app/src/bridge.rs`) when it needs the window, plus a name in `ui/src/lib/api/generated/methods.ts`, a wrapper in `ui/src/lib/api/generated/bridge.ts`, and its shapes in `ui/src/lib/api/types.ts`. `cargo test -p ytm-core` (the contract test) names whichever is missing.
+- **A Rust-to-UI event.** It needs `events::dispatch("<name>", ...)` in Rust and the name in `APP_EVENTS` in `ui/src/features/player/lib/appEvents.ts`. The contract test compares the two.
+- **Cached data.** Each payload kind is a `Family` in `desktop/core/src/cache.rs`, with a TTL, an optional `refresh_after` and a version. Bump the version when the stored shape changes, because nothing hashes it for you. Go through `Core::cached` or `core.store`; nothing else writes to `cache-rs`.
+- **Cover URLs.** Responses rewrite every Google image URL to the loopback `/img/` route (`proxy.localize_images`), and string arguments coming back in are mapped home again (`proxy.original_url`). A new method that hands a URL to something outside the page (Discord, the Windows media overlay) must map it back first, as `bridge.rs` does.
+- **The release build.** The packaged page runs without Vite and without `import.meta.env.DEV`, from an embedded asset protocol. A change that only works under Vite is not finished.
 - **Reverse states.** Every way in needs a way out and a way to see it. Like needs unlike, add needs remove, open needs close.
 - **The account.** A read that is fine in dev is still a read of the user's real library. A write needs the conversation to have asked for it.
 
@@ -62,142 +65,122 @@ The most common defect here is a change that works on the one path you tried and
 
 | Path | What it is |
 | --- | --- |
-| `app/main.py` | Startup, the window, and `Api` (media controls, Discord, volume) on top of `MusicApi` |
-| `app/features/music_api.py` | The YouTube Music surface the UI calls, and the writes |
-| `app/features/music/` | The helpers behind it: payload builders (`normalize.py`), lyrics and translation (`lyrics.py`), playlist paging, date capture and stats (`playlists.py`) |
-| `app/util/` | Window helpers: paths, audio, media keys, Discord, preferences, the popout window, the packaged UI server, the audio proxy, the event dispatcher |
-| `app/dev/` | Dev-only tooling: `vite.py` starts the dev server, `control.py` serves the dev HTTP surface, `logs.py` captures logs, `cli.py` talks to a running instance |
-| `ui/src/features/<name>/` | One folder per feature: album, artist, library, player, playlist, search, settings |
+| `desktop/core/src/api.rs` | `Core`: the method table, argument helpers, the cache-then-refresh wrapper |
+| `desktop/core/src/yt/` | The InnerTube client (`client.rs`), cookie auth and `SAPISIDHASH` (`auth.rs`), path helpers (`nav.rs`), and one parser per page kind under `parse/` |
+| `desktop/core/src/methods/` | The method bodies: feeds, browse (album, artist), playlists and their writes, library, search, watch (queue, related), session |
+| `desktop/core/src/stream.rs` | Audio stream resolution, verification, prefetch, tempo samples |
+| `desktop/core/src/proxy.rs` | The loopback server: `/audio/<token>` for the equalizer's CORS and `/img/<encoded>` for covers |
+| `desktop/core/src/{cache,prefs,lyrics,translate,updates,color}.rs` | The disk cache, `preferences.json`, lyrics, translation, the update check, cover colours |
+| `desktop/core/src/bin/ytm.rs` | `ytm`, a headless CLI over the same method table |
+| `desktop/core/tests/` | The contract test and parser fixtures |
+| `desktop/app/src/` | The window: `shell.rs` (startup, windows, events), `bridge.rs`, `signin.rs`, `popout.rs`, `tray.rs`, `media.rs` (media keys and overlay), `discord.rs`, `devctl.rs` (dev control server), `logging.rs` |
+| `desktop/{dev,devctl,build}.ps1` | Run in dev, drive a running dev window, build a release |
+| `ui/src/features/<name>/` | One folder per feature: album, artist, discovery, library, player, playlist, popout, search, settings |
 | `ui/src/components/ui/` | Shared UI pieces (menus, dialogs, rows, scroll) |
 | `ui/src/pages/` | Home and Library |
-| `ui/src/lib/api/` | The contract (`types.ts`) and the bridge (`bridge.ts`) |
-| `ui/src/lib/orderMap.ts` | Client-side ordering helpers |
-| `build/` | `build.ps1` and the PyInstaller spec |
-| `start.ps1` | Starts the window for development |
+| `ui/src/lib/api/` | The contract and the bridge |
+| `ui/src/dev/mockBackend.ts` | A fake backend for a browser tab (`?mock`) |
 
 ## How it works
 
-The window loads the UI, which calls Python methods through the bridge. Each method returns a plain object, and the bridge turns it into `{ success, data }`. Python owns the network, the cache, and every write to YouTube Music; the UI renders what it gets. Python pushes facts back the other way with `dispatch_event`, which the UI reads through `window.pythonEvent`.
+The window loads the UI, which calls `invoke("api", { method, args })`. `bridge::call` handles the window-only methods and passes the rest to `Core::call`, which runs the method and rewrites cover URLs to the loopback proxy. Rust owns the network, the cache and every write to YouTube Music; the UI renders what it gets. Rust pushes facts back with `events::dispatch`.
+
+Reads go through `Core::cached(family, id, force, fetch)`: a memory LRU over disk JSON. A fresh hit returns at once; a stale one returns with `stale: true`, and the UI's `showCachedThenRefresh` paints it and asks again with `force`. Identical in-flight requests share one network call.
 
 ## Run
 
-From the repo root, `.\start.ps1` runs `app/main.py` with `ENV=dev`. The Python process picks a free port, starts Vite on it in its own console window, and stops Vite when the window closes. There is no separate `pnpm dev` to run and no server left behind. Vite opens in a console of its own, so the webview and the Vite log are both visible.
-
-`start.ps1` starts one instance of this checkout. Many can run at once, in one checkout or across worktrees: `-Instance <id>` names one, `-Label <text>` tags it for the window title and listings, and `-Restart` stops only that id. Leave `-Instance` off and a linked worktree is named after its own directory, so an agent in its own checkout runs the script bare and the main checkout stays `default`. A second start with the same id refuses with its pid and ports instead of fighting it for the WebView2 profile. Never hunt for a running instance or probe a port. See **Many agents at once**.
-
-The port is dynamic, so several checkouts can run at once without colliding. The Python terminal logs it (`Starting Vite on port ...`) and the window loads `http://localhost:<port>`. A frozen build serves the packaged `ui/dist` and starts no server.
-
-`start.ps1` uses this checkout's `app\.venv`, and falls back to the main checkout's venv when the checkout has none, so it runs from a worktree. When the process gets no `app\.venv` at all, it uses `python` on PATH, which usually lacks the app packages. A worktree has no `ui\node_modules` either, so `start.ps1` runs `pnpm install --prefer-offline` in `ui` when it is missing; without pnpm on PATH it fails instead of opening a window on a dead port.
-
-Set `AUTO_VITE=0` to start the window against a Vite you run yourself. The window then loads `VITE_PORT`, or 5173.
-
-`app/browser.json` holds the sign-in and is not committed, so a checkout that never signed in starts signed out. A worktree has its own `app\` and no `browser.json`.
-
-Vite listens on `localhost`, which is the IPv6 loopback `[::1]` on this machine, so `netstat -ano -p tcp` shows no listener for its port. Look it up with `netstat -ano`, or `Get-NetTCPConnection -LocalPort <port>` using the port from the log.
-
-## Many agents at once
-
-An **instance** is one window plus its Vite plus its control server, with a private data dir. The instance is the unit of isolation, not the checkout, so several agents work at once without sharing a WebView2 profile, a sign-in file, or a discovery file.
-
 ```powershell
-.\start.ps1 -Instance like-toggle -Label "fix the like toggle"
-.\start.ps1                                    # the `default` instance
+.\desktop\dev.ps1                      # state in desktop\.data
+.\desktop\dev.ps1 -DataDir C:\tmp\ytm  # a separate profile and sign-in
 ```
 
-- `YTM_INSTANCE` names the instance; `app/dev/instance.py` derives the rest, and `start.ps1` asks it rather than deriving a second time. Unset, a linked worktree takes its own directory name (`t3-b5d79117`) and labels itself with its branch, so `-Instance` and `-Label` are only needed for a second window in one checkout. Only the checkout that owns `.git` is `default`, which keeps the old layout (`app/` for data, `app/dev/.dev.json` for discovery), so a bare `start.ps1` in the main checkout changes nothing.
-- A named instance gets `app/.instances/<id>/` for its profile, sign-in copy, preferences and stats, and `app/dev/.instances/<id>.json` for discovery. It never writes another instance's file.
-- The checkout's `app/browser.json` is copied in at start when that copy is missing or older, so a named instance is signed in straight away. The checkout's file is never modified and a token refresh lands in the instance copy. `-Reseed` forces the copy.
-- The diskcache stays shared per checkout (`app/.cache`), so instances read the same warm data instead of each re-fetching the library. `-IsolatedCache` gives one instance its own.
-- Media keys and Discord rich presence are OS-wide, so only one window can hold them. A named instance leaves both off; `YTM_MEDIA_KEYS=1` and `YTM_DISCORD=1` opt back in.
-- Startup stops when another live instance already owns this instance's data dir, because WebView2 will not open two processes on one profile. That check is per data dir, not per checkout, so two named instances coexist.
+`dev.ps1` installs `ui\node_modules` when it is missing, and the Tauri CLI starts Vite on 1420 and a debug build that loads it. Vite edits refresh in place. Saving any file under `desktop/` rebuilds and restarts the window, which drops whatever is playing, so batch Rust edits while someone is listening.
+
+A checkout that never signed in starts signed out. To reuse a sign-in, copy a `browser.json` into the data dir without opening it; the release build's copy is `%LOCALAPPDATA%\YTMusic\browser.json`. The app also adopts the WebView2 profile at `<data dir>\webview-data`, so a profile that is still signed in to Google re-mints cookies on the next sign-in without a password.
 
 ## Dev control surface
 
-The dev window also serves a small HTTP surface on a free loopback port, so an agent can drive the app without seeing the screen. The app writes one discovery file per instance at `app/dev/.instances/<id>.json` (gitignored) carrying the pid, ports, instance id, label, branch and data dir; `app/dev/.dev.json` is still written for the `default` instance. `app/dev/cli.py` reads those and uses only the standard library, so any `python` runs it, not just the venv. Name the target with `-i <id>`.
+A debug window serves a small HTTP surface on a free loopback port and writes `<data dir>\dev.json` with its pid and port. `desktop\devctl.ps1` reads it:
 
 ```powershell
-python app\dev\cli.py list
-python app\dev\cli.py list --worktrees
-python app\dev\cli.py -i like-toggle health
-python app\dev\cli.py -i like-toggle wait
-python app\dev\cli.py -i like-toggle call get_playlists
-python app\dev\cli.py -i like-toggle call search "daft punk"
-python app\dev\cli.py eval "document.querySelectorAll('*').length"
-python app\dev\cli.py -i like-toggle logs --level warning --limit 50
-python app\dev\cli.py -i like-toggle screenshot
-python app\dev\cli.py -i like-toggle stop
+.\desktop\devctl.ps1 health
+.\desktop\devctl.ps1 call get_volume
+.\desktop\devctl.ps1 call search '["daft punk"]'
+.\desktop\devctl.ps1 eval "document.title"
+.\desktop\devctl.ps1 eval "innerHeight" -Window popout
+.\desktop\devctl.ps1 logs -Limit 50
+.\desktop\devctl.ps1 call quit_app
 ```
 
-- `health` reports the pid, instance, label, branch, ports, and whether the page has loaded. `wait` blocks until it has, and keeps retrying while the instance is still starting, so it is safe to run the moment `start.ps1` returns.
-- Without `-i`, the client uses `YTM_INSTANCE`, else the only live instance. With several live it refuses and lists them rather than picking one, because a command must never drive the wrong window. `list` shows them; `list --worktrees` shows every checkout `git worktree list` reports. `list --prune` drops discovery files whose process is gone.
-- Reaching another checkout needs `-c <path> -i <id>`; the client fails loudly rather than driving a window that is not this checkout's.
-- `stop` closes the window, which stops Vite and removes that instance's discovery file. Use it (or `.\start.ps1 -Instance <id> -Restart`) rather than killing a process.
-- `call` runs any public API method. A read is safe; a write changes the signed-in account, so treat it like the app's own buttons. Pass plain string arguments, or `--json` or `--json-file` for a typed list. A list call such as `get_playlists` or `get_home` returns data-URL thumbnails and floods the terminal, so read ids from the page with `eval` or navigate straight to a known id instead. Plain arguments arrive as strings, so a numeric method needs `--json "[40]"`: `call set_volume 40` returns the old value and changes nothing, because the setter refuses a string.
-- To drive a write path without touching the account, stub the method in the page first: `eval "window.pywebview.api.remove_playlist_items = async () => ({ status: 'SUCCEEDED' })"`. The stub lets the UI code run its real path and shows the state it produces, while the account sees nothing. A reload drops it, so re-install after every reload, and stub every write the flow can reach rather than only the one under test: an unstubbed call is a real edit, and there is no undo for a removal you did not mean. To remove a stub, reload; `delete window.pywebview.api.<method>` takes pywebview's real method down with it, because every method sits on the same object, and every later call waits out the 30s bridge timeout.
-- A toast action's label is uppercased by CSS, so `innerText` reads `UNDO`, not `Undo`. Match case-insensitively when clicking one, and click it inside the action toast's 5.6s life. Chain the clicks in one `eval` with `setTimeout` when the steps are close together, because each `eval` call costs about a second of round trip.
-- `eval` and `screenshot` take `-w popout` to target the always-on-top player window. Without it they address the main window, which is the only one with `window.pythonEvent`. `/health` reports `popoutOpen`.
-- `eval` runs JavaScript in the page. Use single quotes inside the expression, because PowerShell strips double quotes on the way to a native command. JS that needs a double-quoted string cannot be passed at all, so write such a selector unquoted (`input[aria-label=Search]`).
-- `eval` does not wait on an async expression. Return a promise and the call gives `{}` while its body keeps running in the page, so run a sequence as separate calls with `Start-Sleep` between them.
-- `logs` merges three streams: `python`, `renderer` (console output and uncaught errors forwarded from the page), and `vite` (the Vite console, tee'd to that instance's `app/dev/.instances/<id>/artifacts/vite.log` while its own console stays visible).
-- `screenshot` writes the window to a PNG and returns its path, which renders in the review pane. With no path it lands in that instance's artifacts dir, so two instances never overwrite one another.
+- `call` takes the arguments as one JSON array, written as-is, because Windows PowerShell's `ConvertTo-Json` mangles one-element arrays. A bare value is one argument. A numeric argument needs to be a JSON number (`call set_volume 40`).
+- `call` reaches the same handler as the page, so a write method changes the signed-in account exactly like the app's own buttons.
+- To drive a write path without touching the account, stub it in the page first: `eval "window.pywebview.api.remove_playlist_items = async () => ({ status: 'SUCCEEDED' })"`. The transport checks those stubs before it calls Rust (verified: a stubbed `get_album` ran and Rust saw no call). A reload drops them; `delete window.pywebview.api.<name>` restores one. Stub every write the flow can reach, not only the one under test.
+- `eval` waits for the expression's value, promises included, for up to 10 s.
+- The app routes with wouter's hash router: `location.hash = '#/album/<id>'` moves it. Search keeps its query in `location.search`, outside the hash: `history.pushState(null, '', '?q=daft%20punk#/search'); dispatchEvent(new HashChangeEvent('hashchange'))`. A `#/search?q=` URL shows an empty search.
+- `devctl.ps1` decodes replies as UTF-8 itself. axum sends `application/json` with no charset, and `Invoke-RestMethod` in Windows PowerShell reads that as Latin-1, so `¿` printed as `Â¿` until it did.
+- There is no screenshot route. To see the window, capture it with `PrintWindow` on the pid from `dev.json`. Do not drive the screen unless the user asked for it.
 
-A hard kill leaves a discovery file behind. The port then refuses the connection and the recorded pid no longer answers `/health`, so the client fails loudly instead of reaching a stale instance, and `list --prune` clears the litter.
+The `ytm` CLI runs any method with no window, against the same data dir:
+
+```powershell
+cargo run -q --manifest-path desktop\Cargo.toml -p ytm-core --bin ytm -- get_album MPREb_j4wEpVS4xzG
+cargo run -q --manifest-path desktop\Cargo.toml -p ytm-core --bin ytm -- search "daft punk" songs
+cargo run -q --manifest-path desktop\Cargo.toml -p ytm-core --bin ytm -- --raw browse FEmusic_home
+```
+
+Each argument after the method is one argument, parsed as JSON when it parses and taken as a string when it does not, so `40` is a number and `daft punk` a string. `devctl.ps1 call` is the other way round: one JSON array for the whole list. `--raw <endpoint> <browseId or body>` prints YouTube's unparsed response, which is the quickest way to see why a parser missed a field. Covers in its output stay as Google URLs, because no proxy runs.
 
 ## Build
 
-From the repo root:
-
 ```powershell
-.\build\build.ps1
+.\desktop\build.ps1
 ```
 
-That script runs `.\check.ps1`, typechecks the UI, runs `vite build --base ./`, then PyInstaller with `build/YTMusic.spec`. The packaged page needs that base path, so build with `build/build.ps1` rather than `pnpm build` alone. The result is a windowed onefile exe at `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`. Older builds stay in their folders.
+That runs `.\check.ps1`, `vite build --base ./` (the Tauri CLI's `beforeBuildCommand`), then a release build of `desktop/app` with the page embedded and no installer. The exe lands in `build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe`, about 16 MB; older builds stay in their folders. The release profile uses LTO, so a cold build takes minutes.
 
-The exe has no console. Python logs go to `%LOCALAPPDATA%\YTMusic\ytmusic.log`. The WebView2 profile, auth file, and cache live in that folder, not under `app\`.
-
-The window serves `ui/dist` at `http://localhost:<port>/index.html`. It does not load the Vite dev server.
-
-`ui/vite.config.ts` is the only Vite config. A manual `pnpm dev` and `app/dev/vite.py` both load it.
+The exe has no console. It logs to `%LOCALAPPDATA%\YTMusic\ytmusic.log` and keeps all state in that folder, the same one the Python build used, so an upgrade keeps the sign-in, `preferences.json` and the WebView2 profile.
 
 ## Release
 
-Releases are GitHub releases on this repo, tagged `vX.Y.Z` (example: `v0.1.0`), each with a `YTMusic.exe` built by `build/build.ps1` and never marked a prerelease unless said.
+Releases are GitHub releases on this repo, tagged `vX.Y.Z`, each with a `YTMusic.exe` built by `desktop\build.ps1` and never marked a prerelease unless said.
 
-1. Build with `.\build\build.ps1`; the exe lands in `build\dist\<date>_<time>\`. Commit and push first, so the tag sits on the commit the exe came from. Bump `app/version.py` with the tag in that commit; the update check compares it with the newest release. Don't pass `version=` to the spec's EXE: PyInstaller reads it as a path to a version-info file, not a string.
+1. Bump `version` under `[workspace.package]` in `desktop/Cargo.toml` with the tag, in the commit the exe is built from. Both crates inherit it, the update check compares it (`updates::VERSION` is `CARGO_PKG_VERSION`) with the newest release, and `tauri.conf.json` has no version of its own. Commit and push first, so the tag sits on that commit.
 2. `git tag vX.Y.Z; git push origin vX.Y.Z`, then
    `gh release create vX.Y.Z build\dist\<stamp>\YTMusic.exe --title "YTMusic X.Y.Z" --notes-file <notes.md> --latest`.
    Write the notes as "What's new since <last tag>" with PR links, like the Alpha 2 notes.
 3. To replace the exe in an already published release, upload again with `gh release upload vX.Y.Z <exe> --clobber`.
 
-The app's icon lives in `build/icon.ico` (multi-size, generated from `build/logo.png` with Pillow). The spec embeds it in the exe, so the frozen window gets it from the exe resource; a dev window has no embedded icon, so `main.py` passes the ico path to `webview.start(icon=...)` only when not frozen. `ui/public/logo.png` is the favicon. Moving a tag after a release exists is fine only before anyone has pulled it.
+The icons are in `desktop/app/icons`. Moving a tag after a release exists is fine only before anyone has pulled it.
 
 ## Verify
 
-Verification is manual. There is no automated suite, so the proof is the diff, `.\check.ps1`, the running window, and the dev control surface.
+There is no UI test suite, so the proof is the diff, `.\check.ps1`, the running window, and the dev control surface.
 
 - Reason about the diff first. It is the cheapest check.
-- `.\check.ps1` from the repo root: `app/dev/checks.py` (the API contract, the event names, and direct `window.pywebview` use), `tsc -b`, and `eslint --quiet`. Seconds. CI runs the same script. If it fails, fix the named problem rather than the check.
-- Types alone, from `ui`: `pnpm exec tsc -b`. `tsconfig.json` there is a solution file with `files: []`, so `tsc --noEmit` compiles nothing and exits 0. `tsc -b` builds the referenced projects.
-- Python: `python -m py_compile app\main.py`, or import the module.
-- Then run `.\start.ps1` and drive the app through `app\dev\cli.py` (see **Dev control surface**): `wait`, then `call`, `eval`, `logs`, and `screenshot`. This replaces guessing from the screen. Vite edits refresh in place; a Python edit needs the window restarted. A method the live process predates is not on `window.pywebview.api`, so the call waits out the 30s bridge timeout and the renderer log shows `[PyBridge] Method "<name>" not found on Python API (timeout)`. A new feature that "does not work" against a window older than the Python change is usually just that; `.\start.ps1 -Restart` fixes it.
-- A file written by a script (`Set-Content`, a codemod) can leave Vite's module graph stale and the window blank, with an error like `does not provide an export named X`. Touch the changed entry files or reload; it is not a code fault.
-- `.\start.ps1` exits at the first stderr line from Python under Windows PowerShell 5.1, because the script sets `$ErrorActionPreference = "Stop"`. It is fixed; if it comes back, that is the cause.
-- The dev window comes up blank while `/health` says loaded and the API methods run: the body is empty and the renderer log shows a `SidebarList` hook-order error with wouter's `useLocation` reading undefined. The cause is Vite's pre-bundled deps. A named instance points `cacheDir` at its own directory, so `cacheDir/deps` sits outside `node_modules` and `@rolldown/plugin-babel`'s default `exclude` does not cover it. Babel then runs the React Compiler over Vite's own dependency chunks, and React's hook order desyncs on the first re-render. A fresh `start.ps1` reproduces it, and a reload on the same server can render, so a reload is not a retest. `ui/vite.config.ts` excludes `cacheDir/deps` from that plugin, so keep that exclusion when the compiler is rewired. Only the dev window sees this: a manual `pnpm dev` and `vite build` leave the dep cache under `node_modules`, which the default exclude already covers.
-- Do not launch a browser or drive the screen unless the user asked for it.
+- `.\check.ps1` from the repo root runs `cargo test -p ytm-core`, `cargo clippy --workspace -- -D warnings`, `pnpm exec tsc -b` and `pnpm exec eslint . --quiet`. CI runs the same script. If it fails, fix the named problem rather than the check. A clippy suggestion can change behaviour: `fold` to `any` short-circuits, which matters when the closure has a side effect.
+- Types alone, from `ui`: `pnpm exec tsc -b`. `tsconfig.json` there is a solution file with `files: []`, so `tsc --noEmit` compiles nothing and exits 0.
+- A parser change: run the method through `ytm` and compare with what the Python build returns for the same id, when that matters.
+- Then run `.\desktop\dev.ps1` and drive the app through `devctl.ps1`: `health`, `call`, `eval` and `logs`. `Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length` counts broken covers on a page.
+- A dev window is a real window on the desktop, so someone at the machine can play a song while you work, and the history line in the log will look like yours. Stop the window when the run ends.
 - Stop as soon as the evidence covers the change, and never re-run a check you already ran.
 
-## Inspect the packaged window
+## Inspect the window
 
-To open DevTools on the real WebView2, run the exe in the dated folder you want:
-
-```powershell
-$env:DEVTOOLS = "1"
-.\build\dist\<yyyy-MM-dd_HHmm>\YTMusic.exe
-```
-
-The same variable works for the Vite window. Set it in the shell before `app\main.py`. `DEVTOOLS=1` turns WebView2 debug on, opens the DevTools window, and serves the packaged page from that exe. Debug mode is still on in a plain dev window, so the page menu can open DevTools there.
+A debug build is created with DevTools enabled; the page's own context menu is turned off (`disable_browser_menu` in `shell.rs`), so open them with Ctrl+Shift+I. A release build has no DevTools.
 
 ## App notes
+
+Most of what follows was learned on the Python build and carried into the port, so it names Python files. The Rust homes: `music_api.py` and `app/features/music/` are `desktop/core/src/methods/` and `yt/parse/`; `app/contract/cache.py` is `desktop/core/src/cache.rs` (a version number per family instead of a shape hash); `app/util/audio_proxy.py` is `desktop/core/src/proxy.rs`; the stream code is `desktop/core/src/stream.rs`; `preferences.py` is `prefs.rs`; `popout.py`, `discord_presence.py` and the media keys are `popout.rs`, `discord.rs` and `media.rs` in `desktop/app/src`; `updates.py` is `updates.rs`; `dispatch_event` is `events::dispatch`. The YouTube behaviour each note describes is the same. Where the port differs, the Rust notes at the top of this section say so.
+
+### What the Rust port learned
+
+- The anonymous stream clients need a visitor id, and an EU IP gets a consent redirect instead of one unless the page fetch carries `SOCS=CAI`. Without it every client answers "Sign in to confirm you're not a bot". `Client::bootstrap` sends the cookie and keeps the visitor id and player script URL in `<data dir>\visitor.json` for a day.
+- `yt3.googleusercontent.com` answers 429 at random when a page asks for dozens of covers at once, which left blank squares in the sidebar and album headers. Every cover now goes through the loopback `/img/<base64url>` route, which caches the bytes under `cache-rs\img` (pruned to 300 MB at start), retries a 429 with backoff, and takes `?size=N` for a larger copy (`largeCover` in `ui/src/features/player/lib/cover.ts`). The port changes each launch, which is why cached payloads keep Google URLs and the rewrite happens per response.
+- The stream clients run at once and the first success in preference order wins (VISIONOS, then ANDROID_VR), so a refused client no longer costs its full timeout before the next one starts. A warm stream resolves in about 1.1 s.
+- `get_playlists` returns the whole sidebar list (43 playlists on the reference account where the Python default limit stopped at 25).
+- Liked Music's header count includes liked YouTube videos that the list hides, so `trackCount` can sit far above the rows (3397 against 2427 on the reference account, every page parsed whole). That gap is YouTube's, not a parser miss.
+- A cover with no colourful pixels gets a near-white header colour. The Python build's magenta for such a cover (El Viaje) came from a ColorThief empty-box artifact, and the MMCQ port in `color.rs` reproduces ColorThief otherwise.
+
 
 Where the data lives: opened playlists are cached on disk by Python (`diskcache` under `app/.cache`) through one payload family in `app/contract/cache.py`, keyed `playlist:<shape-hash>:<playlistId>` with a 7 day expiry, so the version is the hash of the shape that family declares. The payload's `id` field is `None` for a playlist the user does not own, such as `LM`; the id is only in the key. Each track carries `addedAt`, the Unix second it was added, from `playlistItemData.voteSortValue` in the browse response `get_playlist_items` already fetches. ytmusicapi drops it, so `_PlaylistDateCapture` records it during that call and `_apply_added_dates` joins it by `setVideoId`, or by `videoId` order for a playlist owned by someone else. Albums have no add time.
 
@@ -351,9 +334,9 @@ A patched desktop client (Vencord, OpenAsar) can expose no `discord-ipc-*` pipe 
 
 ## Taste
 
-- Python is the source of truth. Keep business rules, network calls, and YouTube's messy shapes in `app`. The UI calls one method and renders the result.
-- Type it once. Add a method to `ApiMethods` and infer from it; do not redeclare the shape in the UI.
-- Complexity belongs at the boundary. Parsing YouTube happens in Python so the UI sees clean objects.
+- Rust is the source of truth. Keep business rules, network calls, and YouTube's messy shapes in `desktop/core`. The UI calls one method and renders the result.
+- Type it once. Add a method to `methods.ts` and `types.ts` and infer from them; do not redeclare the shape in the UI.
+- Complexity belongs at the boundary. Parsing YouTube happens in `yt/parse/` so the UI sees clean objects.
 - Every payload crosses the bridge as JSON. Watch what you send, and keep long lists virtualized (`@tanstack/react-virtual`).
 - Comments say why: a constraint, an external quirk, or an invariant the code cannot show. Do not restate the name or narrate steps.
 - The user runs this all day and notices a stale label and a wrong count. Prefer the honest empty state over a spinner that lies.
@@ -367,7 +350,7 @@ A patched desktop client (Vencord, OpenAsar) can expose no `discord-ipc-*` pipe 
 
 ## Shell
 
-The repo is Windows-only (pywebview + WebView2, PowerShell build script). Run commands as PowerShell. Use `curl.exe`, not `curl` (an alias for `Invoke-WebRequest` in Windows PowerShell).
+The repo is Windows-only (Tauri on WebView2, PowerShell scripts). Run commands as PowerShell. Use `curl.exe`, not `curl` (an alias for `Invoke-WebRequest` in Windows PowerShell).
 
 ## Do what they meant
 
@@ -387,18 +370,17 @@ A rule that a check carries is not a rule an agent has to remember. This table p
 
 | Rule | Enforced by |
 | --- | --- |
-| A new API method is one declaration in Python | `@api.read/write/internal` plus `app/dev/contract.py --check`; a public method with no declaration fails, and the TypeScript is generated from the declarations |
-| A Python-to-UI event needs both sides | `app/dev/checks.py` compares the media-key map against `APP_EVENTS` in `ui/src/features/player/lib/appEvents.ts` |
-| Change a payload's shape and the cache key follows | one family per payload kind in `app/contract/cache.py`; the key carries a hash of the declared shape, and `store.write` refuses a payload that does not match |
-| Only the store touches the disk cache | `app/dev/checks.py` fails on `diskcache` or a direct `cache.get/set/delete` outside it. The scan skips `app/.venv`: a venv inside `app/` is full of vendored cache calls, and CI has none, so only a local run sees the difference |
-| Only the transport touches `window.pywebview` | `app/dev/checks.py` names the file |
-| Types are checked with `tsc -b`, not `tsc --noEmit` | `check.ps1` runs `tsc -b` with `eslint --quiet`; CI and `build\build.ps1` run `check.ps1` |
-| The frozen build is the same app | `build\build.ps1` runs `check.ps1` before PyInstaller |
+| A new API method reaches every side | `desktop/core/tests/contract.rs` compares `methods.ts` with the match arms in `api.rs` and `bridge.rs`, and checks each method has a wrapper in `generated/bridge.ts` |
+| A Rust-to-UI event needs both sides | the same test compares every `dispatch("...")` literal with `APP_EVENTS` |
+| Only the transport touches the native bridge | the same test names any file outside the allowlist that uses `window.pywebview`, `__TAURI_INTERNALS__` or `@tauri-apps/api` |
+| Types are checked with `tsc -b`, not `tsc --noEmit` | `check.ps1` runs `tsc -b` with `eslint --quiet`; CI and `desktop\build.ps1` run `check.ps1` |
+| Rust stays warning-free | `check.ps1` runs `cargo clippy --workspace -- -D warnings` |
+| The release build is the same app | `desktop\build.ps1` runs `check.ps1` before the release build |
 | The 16:9 frame is Home only | the `no-restricted-imports` block in `ui/eslint.config.js` |
-| One instance id derivation | `start.ps1` asks `app/dev/instance.py`; there is no second copy |
+| A changed cache shape gets a new version | judgment. Bump the family's version in `cache.rs`; a stale shape otherwise paints from disk until its TTL runs out |
 | The account is read-only unless the conversation asked | judgment. The write methods are named in **Never destroy what the user has**; the dev `/call` path and the page-level stub are the two ways to drive them |
 | The popout never owns audio | judgment. `main.tsx` branches on `?popout=1` before `PlayerProvider`, so the second window cannot mount `Player` or a second `<audio>` |
-| The popout drags from its non-interactable surfaces | judgment. `DRAG_REGION_DIRECT_TARGET_ONLY = True` in `app/main.py` plus a `pywebview-drag-region` on each empty container: the class only matches the mousedown target itself, so a button under a region must not drag |
+| The popout drags from its non-interactable surfaces | judgment. Each empty container carries `pywebview-drag-region`, which the transport mirrors to `data-tauri-drag-region`; that attribute only matches the mousedown target itself, so a button under a region does not drag |
 | Never kill a process found by name or path | judgment |
 | One request is one pull request | judgment |
 | Do not commit plans, research notes or scratch files | judgment |
@@ -421,5 +403,5 @@ Run the `unslop` skill (id `unslop`, installed in the global skills source) over
 - Don't delete or alter anything in the signed-in account. See **Never destroy what the user has**.
 - Don't ask a question a command could answer, or stop to ask at a two-way door. See **Two-way doors swing freely**.
 - Don't kill a process you found by name or path. See **The ways to hurt yourself here**.
-- Don't run `pnpm build` alone to produce a release. Use `.\build\build.ps1` (it sets `--base ./`).
-- Don't read, print, or commit `app/browser.json`. It holds the signed-in session.
+- Don't run `pnpm build` alone to produce a release. Use `.\desktop\build.ps1` (it sets `--base ./` and embeds the page).
+- Don't read, print, or commit `browser.json` (in the data dir, or `app/browser.json` for the Python build). It holds the signed-in session.
