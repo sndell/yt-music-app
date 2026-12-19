@@ -154,9 +154,8 @@ impl Core {
             // Audio
             "get_audio_stream" => crate::stream::get_audio_stream(c, &a.str(0)?, a.flag(1)).await?,
             "prefetch_audio_stream" => crate::stream::prefetch(c, &a.str(0)?),
-            "get_audio_sample" => crate::stream::get_audio_sample(c, &a.str(0)?).await?,
-            "get_song_tempo" => crate::stream::get_song_tempo(c, &a.str(0)?),
-            "store_song_tempo" => crate::stream::store_song_tempo(c, &a.str(0)?, a.float(1)?, a.float(2)?),
+            "get_track_analysis" => crate::stream::get_track_analysis(c, &a.str(0)?),
+            "store_track_analysis" => crate::stream::store_track_analysis(c, &a.str(0)?, &a.value(1))?,
             "report_playback_error" => {
                 log::warn!(
                     "Playback error for {}: MediaError {} {}{}",
@@ -181,8 +180,13 @@ impl Core {
             "set_equalizer" => c.prefs.set_equalizer(&a.value(0)),
             "get_crossfade_seconds" => json!(c.prefs.crossfade_seconds()),
             "set_crossfade_seconds" => json!(c.prefs.set_crossfade_seconds(&a.value(0))),
-            "get_automix" => json!(c.prefs.flag("automix")),
-            "set_automix" => json!(c.prefs.set_flag("automix", &a.value(0))),
+            "get_automix" => json!(c.prefs.flag_or("automix", true)),
+            "set_automix" => {
+                if let Some(enabled) = a.value(0).as_bool() {
+                    c.prefs.set_flag("automix", &json!(enabled));
+                }
+                json!(c.prefs.flag_or("automix", true))
+            }
             "get_settings" => c.prefs.settings(),
             "set_setting" => c.prefs.set_setting(&a.str(0)?, a.value(1))?,
             "get_saved_session" => c.prefs.raw("session").unwrap_or(Value::Null),

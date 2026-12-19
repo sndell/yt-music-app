@@ -1,7 +1,7 @@
 // Hand-maintained. Mirrors the dispatcher in desktop/core/src/api.rs: a
 // method added there needs its entry here and its wrapper in bridge.ts.
 
-import type { AlbumDetails, AppSettings, ArtistDetails, ArtistRelease, AudioSample, AudioStream, Charts, DevLogEntry, DiscordPresenceStatus, EqualizerSettings, ExploreFeed, HomeFeed, LibraryAlbums, LibraryArtists, LibraryPlaylists, LibrarySongs, LikeStatus, Lyrics, MoodCategories, MoodPlaylists, PlaylistDetails, PlaylistItemRef, PlaylistPage, PlaylistPatch, PlaylistPrivacy, PopoutPrefs, QuickPicks, SavedSession, RelatedSection, SearchFilter, SearchResult, SearchScope, SearchSuggestion, SongTempo, Track, TranslatedLyrics, UpdateHistory, UpdateInstall, UpdateStatus, WatchPlaylist, WatchTunerChip } from "../types";
+import type { AlbumDetails, AppSettings, ArtistDetails, ArtistRelease, AudioStream, Charts, DevLogEntry, DiscordPresenceStatus, EqualizerSettings, ExploreFeed, HomeFeed, LibraryAlbums, LibraryArtists, LibraryPlaylists, LibrarySongs, LikeStatus, Lyrics, MoodCategories, MoodPlaylists, PlaylistDetails, PlaylistItemRef, PlaylistPage, PlaylistPatch, PlaylistPrivacy, PopoutPrefs, QuickPicks, SavedSession, RelatedSection, SearchFilter, SearchResult, SearchScope, SearchSuggestion, Track, TrackAnalysis, TranslatedLyrics, UpdateHistory, UpdateInstall, UpdateStatus, WatchPlaylist, WatchTunerChip } from "../types";
 
 export interface ApiMethods {
   /** Vibrant cover color for the queue wash. */
@@ -64,12 +64,10 @@ export interface ApiMethods {
   translate_lyrics: { params: [videoId: string, language?: string]; response: TranslatedLyrics };
   /** Direct audio URL for a song on the signed-in account. */
   get_audio_stream: { params: [videoId: string, refresh?: boolean]; response: AudioStream };
-  /** The opening of a song's stream, for the page's tempo analysis. */
-  get_audio_sample: { params: [videoId: string]; response: AudioSample };
-  /** The beat estimate kept for a song, or null when it has never been measured. */
-  get_song_tempo: { params: [videoId: string]; response: SongTempo | null };
-  /** Keep an estimate measured in the page, so this song costs nothing next time. */
-  store_song_tempo: { params: [videoId: string, bpm: number, offset: number]; response: SongTempo };
+  /** The beat and extents measured for a song, or null when it has never been measured. */
+  get_track_analysis: { params: [videoId: string]; response: TrackAnalysis | null };
+  /** Keep what the page measured from a song, so it is decoded once and not on every play. */
+  store_track_analysis: { params: [videoId: string, analysis: TrackAnalysis]; response: TrackAnalysis };
   /** Return the signed-in user's like status and the release year of a song. */
   get_song_info: { params: [videoId: string]; response: { likeStatus: LikeStatus; year: string | null } };
   /** Set the signed-in user's rating for a song. */
@@ -128,9 +126,9 @@ export interface ApiMethods {
   get_crossfade_seconds: { params: []; response: number };
   /** Save the crossfade length and return the stored value. */
   set_crossfade_seconds: { params: [seconds: number]; response: number };
-  /** Whether a blend waits for the beat of the song that is ending. */
+  /** Whether a transition lines the next song's beat up with this one's. */
   get_automix: { params: []; response: boolean };
-  /** Save the beat-aligned blend choice and return the stored value. */
+  /** Save the beat matching choice and return the stored value. */
   set_automix: { params: [enabled: boolean]; response: boolean };
   /** Whether the always-on-top player is open, pinned or collapsed. */
   get_popout: { params: []; response: PopoutPrefs };

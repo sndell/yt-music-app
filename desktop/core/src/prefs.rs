@@ -106,6 +106,11 @@ impl Prefs {
         self.raw(key).and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
+    /// A flag that is on until the user turns it off.
+    pub fn flag_or(&self, key: &str, default: bool) -> bool {
+        self.raw(key).and_then(|v| v.as_bool()).unwrap_or(default)
+    }
+
     pub fn set_flag(&self, key: &str, value: &Value) -> bool {
         match value.as_bool() {
             Some(enabled) => {

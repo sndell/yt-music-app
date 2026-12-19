@@ -1,4 +1,4 @@
-//! Playable audio for a song.
+﻿//! Playable audio for a song.
 //!
 //! The signed-in web client signs its URLs with a cipher only the player
 //! script can solve, so this resolver asks the clients that answer with plain
@@ -12,9 +12,8 @@
 //! a short song and googlevideo answers 416, which reads like a refusal.
 
 use crate::api::Core;
-use crate::cache::TEMPO;
+use crate::cache::TRACK_ANALYSIS;
 use anyhow::{anyhow, bail, Result};
-use base64::Engine;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -22,7 +21,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const VERIFY_BYTES: u64 = 2047;
-const SAMPLE_BYTES: u64 = 1_000_000;
 const DEADLINE: Duration = Duration::from_secs(25);
 
 struct ClientSpec {
@@ -319,34 +317,39 @@ pub fn prefetch(core: &Arc<Core>, video_id: &str) -> Value {
     Value::Null
 }
 
-/// The opening megabyte of a song, for the page's tempo analysis.
-pub async fn get_audio_sample(core: &Arc<Core>, video_id: &str) -> Result<Value> {
-    let resolved = resolve_once(core, video_id, false).await?;
-    let response = core
-        .client
-        .http()
-        .get(&resolved.upstream)
-        .header("user-agent", &resolved.user_agent)
-        .header("range", format!("bytes=0-{}", SAMPLE_BYTES - 1))
-        .timeout(Duration::from_secs(20))
-        .send()
-        .await?;
-    if !response.status().is_success() {
-        bail!("HTTP {} reading the song's opening", response.status().as_u16());
+const ANALYSIS_NUMBERS: [&str; 6] = ["v", "duration", "start", "end", "tailStart", "bpm"];
+const GRID_NUMBERS: [&str; 7] = ["period", "anchor", "confidence", "barConfidence", "from", "until", "jitter"];
+
+fn finite(value: &Value, keys: &[&str]) -> bool {
+    keys.iter().all(|key| value.get(key).and_then(Value::as_f64).is_some_and(f64::is_finite))
+}
+
+/// What the page measured of a song's beat, or null for a song it has not measured.
+pub fn get_track_analysis(core: &Arc<Core>, video_id: &str) -> Value {
+    core.store.read(&TRACK_ANALYSIS, video_id).map(|e| (*e.payload).clone()).unwrap_or(Value::Null)
+}
+
+/// Keeps the page's measurement of a song. The page decodes and measures; this
+/// only refuses a shape the player could not plan from.
+pub fn store_track_analysis(core: &Arc<Core>, video_id: &str, analysis: &Value) -> Result<Value> {
+    let grid = |key: &str| match analysis.get(key) {
+        None | Some(Value::Null) => Some(Value::Null),
+        Some(grid) if finite(grid, &GRID_NUMBERS) => {
+            Some(Value::Object(GRID_NUMBERS.iter().map(|k| (k.to_string(), grid[*k].clone())).collect()))
+        }
+        Some(_) => None,
+    };
+    let (Some(intro), Some(outro)) = (grid("intro"), grid("outro")) else {
+        bail!("The track analysis has a beat grid with a missing number");
+    };
+    if video_id.is_empty() || !finite(analysis, &ANALYSIS_NUMBERS) {
+        bail!("The track analysis is missing a number");
     }
-    let bytes = response.bytes().await?;
-    Ok(json!({
-        "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
-        "mimeType": resolved.payload.get("mimeType").cloned().unwrap_or(json!("")),
-    }))
-}
-
-pub fn get_song_tempo(core: &Arc<Core>, video_id: &str) -> Value {
-    core.store.read(&TEMPO, video_id).map(|e| (*e.payload).clone()).unwrap_or(Value::Null)
-}
-
-pub fn store_song_tempo(core: &Arc<Core>, video_id: &str, bpm: f64, offset: f64) -> Value {
-    let payload = json!({ "videoId": video_id, "bpm": bpm, "offset": offset });
-    core.store.write(&TEMPO, video_id, &payload);
-    payload
+    let mut payload: serde_json::Map<String, Value> =
+        ANALYSIS_NUMBERS.iter().map(|k| (k.to_string(), analysis[*k].clone())).collect();
+    payload.insert("intro".into(), intro);
+    payload.insert("outro".into(), outro);
+    let payload = Value::Object(payload);
+    core.store.write(&TRACK_ANALYSIS, video_id, &payload);
+    Ok(payload)
 }

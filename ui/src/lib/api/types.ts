@@ -582,17 +582,38 @@ export interface EqualizerSettings {
   bands: number[];
 }
 
-/** The opening of a stream, base64, for the page's tempo analysis. */
-export interface AudioSample {
-  data: string;
-  mimeType: string;
+/** The beat at one end of a song. Beats are `anchor + n * period`; bars start every fourth one. */
+export interface BeatGrid {
+  /** Seconds per beat. */
+  period: number;
+  /** A beat that starts a bar, in seconds from the start of the file. */
+  anchor: number;
+  /** 0 to 1: how firmly the onsets sit on this grid. */
+  confidence: number;
+  /** 0 to 1: how sure the bar line is. The beat is right either way. */
+  barConfidence: number;
+  /** The span of this end over which a beat is actually audible. */
+  from: number;
+  until: number;
+  /** RMS distance of the counted onsets from the grid, in seconds. */
+  jitter: number;
 }
 
-/** Where a song's beat falls: the grid is `offset + n * 60 / bpm` seconds. */
-export interface SongTempo {
-  videoId: string;
+/** What the page measures from a whole decoded song, so a transition into or out of it can be planned. */
+export interface TrackAnalysis {
+  /** The measurement's version; an older one is measured again. */
+  v: number;
+  /** Length of the decoded audio. */
+  duration: number;
+  /** First and last audible moments; silence outside them is skipped. */
+  start: number;
+  end: number;
+  /** Where the body of the song ends and its ring-out or fade begins. */
+  tailStart: number;
+  /** Tempo of the whole track. */
   bpm: number;
-  offset: number;
+  intro: BeatGrid | null;
+  outro: BeatGrid | null;
 }
 
 export type SearchFilter =

@@ -1,14 +1,22 @@
 import { useState, useRef, useCallback, useEffect, type AudioHTMLAttributes } from "react";
 import { usePlayer } from "../context/PlayerContext";
 import { playhead } from "../lib/playhead";
-import { attachEqualizer, loadEqualizer } from "../lib/equalizer";
+import { attachEqualizer, hasDeck, loadEqualizer, mixDeck } from "../lib/equalizer";
 import { setActiveAudio } from "../lib/activeAudio";
-import { rampVolumes, type Ramp } from "../lib/volumeRamp";
-import { bytesFromBase64, tempoFromBytes, type Tempo } from "../lib/tempo";
+import { analysisFor, requestAnalysis } from "../lib/automix/library";
+import {
+  MIN_CROSSFADE_SECONDS,
+  planCrossfade,
+  planRemaining,
+  planTransition,
+  type TransitionPlan,
+} from "../lib/automix/plan";
+import { startTransition, type Transition } from "../lib/automix/transition";
 import { playback } from "../lib/playback";
+import { rampVolumes, type Ramp } from "../lib/volumeRamp";
 import { onPythonEvent } from "@/lib/pythonEvents";
 import { useToast } from "@/components/ui/Toast";
-import { automixEnabled } from "@/lib/automix";
+import { useAutomix } from "@/lib/automix";
 import { useCrossfadeSeconds } from "@/lib/crossfade";
 import { PyBridge } from "@/lib/api";
 import { closePopout, openPopout, usePopout } from "@/lib/popout";
@@ -25,10 +33,12 @@ const RESTART_THRESHOLD_SECONDS = 3;
 const PRESENCE_SEEK_SECONDS = 3;
 /** Wait for the slider to settle before writing the volume to disk. */
 const VOLUME_SAVE_DELAY_MS = 400;
-/** How often the end of the song is measured, so a fade starts on time. */
+/** How often the end of the song is looked for. The hand-over keeps its own, finer time once it is armed. */
 const CROSSFADE_POLL_MS = 100;
-/** Below this the overlap is a click rather than a blend; the song ends normally instead. */
-const MIN_CROSSFADE_SECONDS = 0.75;
+/** How far ahead of its first move a hand-over is armed, so a late poll cannot make it late. */
+const ARM_LEAD_SECONDS = 0.3;
+/** Past this much of a plan's start, what is left of the ending is blended plainly instead. */
+const MISSED_START_SECONDS = 0.1;
 /** `readyState` at which a preloaded element can start without waiting for audio. */
 const READY_TO_START = 2;
 /** Normalizing never boosts a quiet song by more than this (+6 dB). */
@@ -67,9 +77,6 @@ const sliderToGain = (slider: number) => {
   if (t === 0) return 0;
   return Math.max(0.01, Math.round(t * t * 100) / 100);
 };
-
-/** The fade in flight: the element leaving, and the one taking over from it. */
-type Transfer = { from: number; to: number; ramp: Ramp | null };
 
 export const Player = () => {
   const {
@@ -125,16 +132,17 @@ export const Player = () => {
   // for that read instead of starting a second one.
   const pendingLoadRef = useRef<{ videoId: string; request: number } | null>(null);
   const crossfadeSeconds = useCrossfadeSeconds();
-  // The beat-aligned blend is shelved (see lib/automix.ts); the plan in this
-  // component stays dormant behind this constant false.
-  const automix = automixEnabled();
+  const automix = useAutomix();
   // Two elements take turns holding the current song. The idle one buffers the
-  // next track, and a crossfade fades it in while the busy one fades out.
+  // next track, and a hand-over brings it in while the busy one goes out.
   const audioRefs = useRef<Array<HTMLAudioElement | null>>([null, null]);
   const activeIndexRef = useRef(0);
-  const transferRef = useRef<Transfer | null>(null);
+  /** The hand-over in flight, from the next song starting silent to the old one being gone. */
+  const transitionRef = useRef<Transition | null>(null);
+  /** Each element's share of the mix, kept so a volume change lands on top of it. */
+  const levelsRef = useRef<[number, number]>([1, 1]);
   /** The next song already buffered in the idle element, waiting for the hand-over to be committed. */
-  const stagedRef = useRef<{ videoId: string; element: number; fadeSeconds: number; startAt?: number } | null>(null);
+  const stagedRef = useRef<{ videoId: string; element: number } | null>(null);
   /** A hand-over is decided but the player state has not caught up with it yet. */
   const handingOverRef = useRef(false);
   /** Songs whose preloaded stream failed, so staging does not keep retrying the same URL. */
@@ -142,13 +150,6 @@ export const Player = () => {
   const [stageRevision, setStageRevision] = useState(0);
   const nextVideoIdRef = useRef<string | null>(null);
   const songVideoIdRef = useRef<string | null>(null);
-  /** Beat estimates by video id; a null value means one was tried and rejected. */
-  const tempoRef = useRef<Map<string, Tempo | null>>(new Map());
-  const tempoPendingRef = useRef<Set<string>>(new Set());
-  /** A blend waiting for the outgoing track's next beat. */
-  const pendingFadeRef = useRef<number | null>(null);
-  /** Measured start-up cost of a preloaded element, so a beat-aligned start is not late by it. */
-  const playLatencyRef = useRef(0);
   const automixRef = useRef(automix);
   playingRef.current = isPlaying;
   elapsedRef.current = elapsedTime;
@@ -170,13 +171,31 @@ export const Player = () => {
     return Math.min(1, Math.max(0, gainRef.current * sleepLevelRef.current * correction));
   }, []);
 
+  /**
+   * The slider, sleep fade and loudness correction, on both elements. An
+   * element with a deck has its share of the mix set in the graph, so its own
+   * volume carries only these; one without has nothing else, and carries both.
+   */
   const applyMasterVolume = useCallback(() => {
     audioRefs.current.forEach((node, index) => {
       if (!node) return;
-      node.volume = levelFor(index);
+      node.volume = Math.min(1, levelFor(index) * (hasDeck(node) ? 1 : levelsRef.current[index]));
       node.muted = gainRef.current === 0;
     });
   }, [levelFor]);
+
+  /** Puts one element at a share of the mix, with `bassDb` of its low end taken out. */
+  const setLevel = useCallback(
+    (index: number, level: number, bassDb = 0, settle?: number) => {
+      levelsRef.current[index] = level;
+      const node = audioRefs.current[index];
+      if (!node) return;
+      const graphed = mixDeck(node, level, bassDb, settle);
+      node.volume = Math.min(1, levelFor(index) * (graphed ? 1 : level));
+      node.muted = gainRef.current === 0;
+    },
+    [levelFor],
+  );
 
   /** Makes an element the one carrying the current song, for anything that syncs to it. */
   const activate = useCallback(
@@ -190,102 +209,77 @@ export const Player = () => {
   );
 
   /** Silences and releases an element, so a finished song holds no buffer. */
-  const releaseElement = useCallback((index: number) => {
-    const node = audioRefs.current[index];
-    if (!node) return;
-    node.volume = 0;
-    node.pause();
-    node.removeAttribute("src");
-    node.load();
-    node.dataset.videoId = "";
-    loudnessRef.current[index] = null;
-  }, []);
-
-  /**
-   * The equal-power pair: the two gains square to one through the blend, so the
-   * loudness holds steady where a linear pair would dip in the middle.
-   */
-  const applyFade = useCallback((progress: number) => {
-    const transfer = transferRef.current;
-    if (!transfer) return;
-    const muted = gainRef.current === 0;
-    const out = audioRefs.current[transfer.from];
-    const into = audioRefs.current[transfer.to];
-    if (out) {
-      out.volume = levelFor(transfer.from) * Math.cos((progress * Math.PI) / 2);
-      out.muted = muted;
-    }
-    if (into) {
-      into.volume = levelFor(transfer.to) * Math.sin((progress * Math.PI) / 2);
-      into.muted = muted;
-    }
-  }, [levelFor]);
-
-  /**
-   * Fades `from` out and `to` in over `fadeSeconds`, then drops `from`. A zero
-   * length is a hard swap: `to` is already playing, so it needs no ramp.
-   *
-   * The length is taken from what the outgoing file actually has left, so a
-   * late start (a beat, a poll tick) shortens the blend instead of leaving the
-   * old song silent before its own end.
-   */
-  const startTransfer = useCallback(
-    (from: number, to: number, fadeSeconds: number) => {
-      const outgoing = audioRefs.current[from];
-      const left =
-        outgoing && Number.isFinite(outgoing.duration) ? outgoing.duration - outgoing.currentTime : Infinity;
-      const length = Math.max(0, Math.min(fadeSeconds, left));
-      const transfer: Transfer = { from, to, ramp: null };
-      transferRef.current = transfer;
-      const into = audioRefs.current[to];
-      if (into) {
-        into.volume = length > 0 ? 0 : levelFor(to);
-        into.muted = gainRef.current === 0;
-      }
-      transfer.ramp = rampVolumes({
-        lengthMs: length * 1000,
-        onFrame: applyFade,
-        onComplete: () => {
-          if (transferRef.current !== transfer) return;
-          transferRef.current = null;
-          releaseElement(from);
-          applyMasterVolume();
-          setStageRevision((revision) => revision + 1);
-        },
-      });
+  const releaseElement = useCallback(
+    (index: number) => {
+      const node = audioRefs.current[index];
+      if (!node) return;
+      node.volume = 0;
+      node.pause();
+      node.removeAttribute("src");
+      node.load();
+      node.dataset.videoId = "";
+      node.playbackRate = 1;
+      loudnessRef.current[index] = null;
+      // Empty now, so its deck can go back to full for the song it holds next.
+      setLevel(index, 1, 0, 0);
     },
-    [applyFade, applyMasterVolume, levelFor, releaseElement],
+    [setLevel],
   );
 
-  /** Drops a blend that is still running, leaving the incoming song untouched. */
-  const endTransfer = useCallback(() => {
-    const transfer = transferRef.current;
-    if (!transfer) return;
-    transferRef.current = null;
-    transfer.ramp?.cancel();
-    releaseElement(transfer.from);
-    applyMasterVolume();
+  /**
+   * Drops a hand-over that is still running. Once the next song has been heard
+   * the player is already on it, so the old one goes. Before that the old song
+   * is still the current one, and the next goes back to waiting its turn.
+   */
+  const cancelTransition = useCallback(() => {
+    const transition = transitionRef.current;
+    if (!transition) return;
+    transitionRef.current = null;
+    transition.cancel();
+    const outIndex = transition.out === audioRefs.current[0] ? 0 : 1;
+    const intoIndex = 1 - outIndex;
+    if (activeIndexRef.current === intoIndex) {
+      releaseElement(outIndex);
+      setLevel(intoIndex, 1, 0);
+    } else {
+      transition.into.pause();
+      try {
+        transition.into.currentTime = 0;
+      } catch {
+        // Nothing loaded to rewind.
+      }
+      setLevel(intoIndex, 1, 0, 0);
+      setLevel(outIndex, 1, 0);
+    }
     setStageRevision((revision) => revision + 1);
-  }, [applyMasterVolume, releaseElement]);
+  }, [releaseElement, setLevel]);
 
   // The equalizer owns the audio graph per element, so it has to see the node
   // before the first stream is assigned to it.
   const bindAudio = (index: number) => (node: HTMLAudioElement | null) => {
     audioRefs.current[index] = node;
-    if (node) attachEqualizer(node);
+    if (!node) return;
+    attachEqualizer(node);
+    node.preservesPitch = !automixRef.current;
   };
+
+  // Beat matching changes a song's speed, and the two ways Chromium can do that
+  // are not equal. Keeping the pitch (its default) clicks every time the rate
+  // leaves or returns to 1: measured on a sine, a discontinuity 70 to 275 times
+  // the signal's own curvature at each of those moments. Letting pitch follow
+  // speed runs everything through one resampler, which changed rate six times
+  // in that test without a single one. So pitch follows speed while this is on,
+  // and the planner keeps the speed change small enough not to be heard as one.
+  useEffect(() => {
+    for (const node of audioRefs.current) if (node) node.preservesPitch = !automix;
+  }, [automix]);
 
   useEffect(() => {
     void loadEqualizer();
   }, []);
 
   const playAudio = useCallback((audio: HTMLAudioElement) => {
-    const started = performance.now();
     void audio.play().then(() => {
-      // play() settles once the element has actually started, which is what a
-      // beat-aligned hand-over has to allow for. Smoothed, because one sample
-      // is mostly scheduler noise.
-      playLatencyRef.current = playLatencyRef.current * 0.7 + (performance.now() - started) * 0.3;
       if (!playingRef.current) audio.pause();
     }).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -339,7 +333,7 @@ export const Player = () => {
     const nextId = nextVideoIdRef.current;
     // The same song twice in a row would leave the hand-over with nothing to
     // react to, since the player state would not change at all.
-    if (!nextId || nextId === songVideoIdRef.current || transferRef.current) return null;
+    if (!nextId || nextId === songVideoIdRef.current || transitionRef.current) return null;
     const element = 1 - activeIndexRef.current;
     const spare = audioRefs.current[element];
     if (!spare || spare.dataset.videoId !== nextId || spare.readyState < READY_TO_START) return null;
@@ -347,37 +341,28 @@ export const Player = () => {
   }, []);
 
   /**
-   * Advance to the next queued song through the element that already holds it.
+   * Moves the player to the song a hand-over has just made audible.
    *
-   * The song queued here is committed to the player state, so every reader of
+   * The song is committed to the player state, so every reader of
    * `currentSong` moves with the audio: the title, lyrics, history and the
-   * media keys all switch where the blend starts, the way they would if the
-   * next song had simply started.
+   * media keys all switch where the next song comes in, the way they would if
+   * it had simply started.
    */
-  const handOver = useCallback(
-    async (fadeSeconds: number, startAt = 0): Promise<boolean> => {
-      if (handingOverRef.current) return false;
+  const commit = useCallback(
+    (element: number) => {
       const nextId = nextVideoIdRef.current;
-      const element = stagedElement();
-      if (!nextId || element === null) return false;
+      if (!nextId || handingOverRef.current) return;
       handingOverRef.current = true;
-      stagedRef.current = { videoId: nextId, element, fadeSeconds, startAt };
-      const advanced = await playNext();
-      if (!advanced) {
+      stagedRef.current = { videoId: nextId, element };
+      void playNext().then((advanced) => {
+        if (advanced) return;
         stagedRef.current = null;
         handingOverRef.current = false;
-      }
-      return advanced;
+        cancelTransition();
+      });
     },
-    [playNext, stagedElement],
+    [cancelTransition, playNext],
   );
-
-  /** Drops a blend that is still waiting for its beat. */
-  const cancelPendingFade = useCallback(() => {
-    if (pendingFadeRef.current === null) return;
-    window.clearTimeout(pendingFadeRef.current);
-    pendingFadeRef.current = null;
-  }, []);
 
   /** Puts the sleep fade back to full level, for a timer that was cancelled mid-fade. */
   const cancelSleepFade = useCallback(() => {
@@ -385,15 +370,14 @@ export const Player = () => {
     sleepRampRef.current = null;
     if (sleepLevelRef.current === 1) return;
     sleepLevelRef.current = 1;
-    if (!transferRef.current) applyMasterVolume();
+    applyMasterVolume();
   }, [applyMasterVolume]);
 
   /** The timer's end: pause, then restore the volume for the next press of play. */
   const finishSleep = useCallback(() => {
     sleepRampRef.current?.cancel();
     sleepRampRef.current = null;
-    cancelPendingFade();
-    endTransfer();
+    cancelTransition();
     playingRef.current = false;
     setIsPlaying(false);
     sleepStoppedRef.current = songVideoIdRef.current;
@@ -401,7 +385,7 @@ export const Player = () => {
     sleepLevelRef.current = 1;
     applyMasterVolume();
     sleepTimer.clear();
-  }, [applyMasterVolume, cancelPendingFade, endTransfer]);
+  }, [applyMasterVolume, cancelTransition]);
 
   /** Ramps the sleep level to silence over `seconds`, then stops playback. */
   const startSleepFade = useCallback(
@@ -418,7 +402,7 @@ export const Player = () => {
         onFrame: (progress) => {
           sleepLevelRef.current = from * (1 - progress);
           // A blend in flight reads the level on its own next frame.
-          if (!transferRef.current) applyMasterVolume();
+          applyMasterVolume();
         },
         onComplete: () => {
           sleepRampRef.current = null;
@@ -458,83 +442,32 @@ export const Player = () => {
     if (!isPlaying && sleepRampRef.current) finishSleep();
   }, [finishSleep, isPlaying]);
 
-  /**
-   * Reads a song's beat once, from the cache when it has been measured before.
-   *
-   * Best effort by design: a song with no usable estimate keeps the plain
-   * crossfade, and the attempt is not repeated this session.
-   */
-  const ensureTempo = useCallback(async (videoId: string | null) => {
-    if (!videoId) return;
-    if (tempoRef.current.has(videoId) || tempoPendingRef.current.has(videoId)) return;
-    tempoPendingRef.current.add(videoId);
-    try {
-      const stored = await PyBridge.getSongTempo(videoId);
-      if (stored.success && stored.data) {
-        // A stored estimate passed the gate when it was measured.
-        tempoRef.current.set(videoId, { ...stored.data, confidence: 1 });
-        return;
-      }
-      const sample = await PyBridge.getAudioSample(videoId);
-      if (!sample.success || !sample.data?.data) {
-        tempoRef.current.set(videoId, null);
-        return;
-      }
-      const tempo = await tempoFromBytes(bytesFromBase64(sample.data.data));
-      tempoRef.current.set(videoId, tempo);
-      if (tempo) void PyBridge.storeSongTempo(videoId, tempo.bpm, tempo.offset);
-    } catch {
-      tempoRef.current.set(videoId, null);
-    } finally {
-      tempoPendingRef.current.delete(videoId);
-    }
-  }, []);
-
-  /**
-   * Start a blend before the song ends. The overlap is measured from what the
-   * file has left rather than from the setting, so the fade reaches silence
-   * exactly where the old song finishes; a poll or a seek can only shorten it.
-   *
-   * With automix on and a beat for this song, the blend waits for the next beat
-   * and the incoming song enters on its own, so both sides of the change land on
-   * a beat instead of wherever the clock happened to be.
-   */
-  const startCrossfade = useCallback(() => {
-    const audio = audioRefs.current[activeIndexRef.current];
-    if (!audio) return;
-    const total = audio.duration;
-    if (!Number.isFinite(total) || total <= 0) return;
-    const remaining = total - audio.currentTime;
-    const fade = Math.min(crossfadeSeconds, remaining);
-    if (fade < MIN_CROSSFADE_SECONDS) return;
-
-    const tempo = automixRef.current && currentSong ? (tempoRef.current.get(currentSong.videoId) ?? null) : null;
-    if (tempo) {
-      const period = 60 / tempo.bpm;
-      // Seconds until the outgoing track's next beat.
-      const since = audio.currentTime - tempo.offset;
-      const untilBeat = (((period - (since % period)) % period) + period) % period;
-      const blend = Math.min(fade, remaining - untilBeat);
-      if (blend >= MIN_CROSSFADE_SECONDS) {
-        const nextId = nextVideoIdRef.current;
-        const incoming = nextId ? (tempoRef.current.get(nextId) ?? null) : null;
-        // Enter on the incoming song's own beat too, but never skip more than
-        // one beat of its intro to get there.
-        const startAt = incoming ? Math.min(incoming.offset, 60 / incoming.bpm) : 0;
-        const delay = Math.max(0, untilBeat * 1000 - playLatencyRef.current);
-        if (delay < 20) {
-          void handOver(blend, startAt);
-        } else {
-          pendingFadeRef.current = window.setTimeout(() => {
-            pendingFadeRef.current = null;
-            void handOver(blend, startAt);
-          }, delay);
-        }
-        return;
-      }
-    }
-    void handOver(fade);
-  }, [crossfadeSeconds, currentSong, handOver]);
+  /** Starts a planned hand-over into the idle element, which already holds the next song. */
+  const beginTransition = useCallback(
+    (plan: TransitionPlan, element: number) => {
+      const from = activeIndexRef.current;
+      const out = audioRefs.current[from];
+      const into = audioRefs.current[element];
+      if (!out || !into) return;
+      const transition = startTransition(plan, out, into, {
+        mix: (node, level, bassDb, settle) => setLevel(node === audioRefs.current[0] ? 0 : 1, level, bassDb, settle),
+        onHeard: () => commit(element),
+        onDone: () => {
+          if (transitionRef.current !== transition) return;
+          transitionRef.current = null;
+          releaseElement(from);
+          setLevel(element, 1, 0);
+          setStageRevision((revision) => revision + 1);
+        },
+        onFailed: () => {
+          if (transitionRef.current === transition) cancelTransition();
+        },
+      });
+      transitionRef.current = transition;
+      if (import.meta.env.DEV) (window as unknown as { __ytmusicTransition?: Transition }).__ytmusicTransition = transition;
+    },
+    [cancelTransition, commit, releaseElement, setLevel],
+  );
 
   const handleSeek = useCallback((time: number) => {
     const now = Date.now();
@@ -543,13 +476,12 @@ export const Player = () => {
 
     // Seeking the new song while the old one is still fading out would leave
     // the blend running over a jump, so the tail goes now.
-    cancelPendingFade();
-    endTransfer();
+    cancelTransition();
     const audio = audioRefs.current[activeIndexRef.current];
     if (audio) audio.currentTime = time;
     playhead.set(time);
     scheduleSessionSave();
-  }, [cancelPendingFade, endTransfer]);
+  }, [cancelTransition]);
 
   // The lyrics panel seeks through playhead, which routes back here.
   useEffect(() => {
@@ -654,6 +586,12 @@ export const Player = () => {
       if (audio) playAudio(audio);
       return;
     }
+    // A hand-over that has made the next song audible has already moved the
+    // player on; this ending is the old song's, and nothing is owed to it.
+    if (handingOverRef.current) return;
+    // One that had not got that far (the song turned out shorter than planned)
+    // is dropped, and the swap below takes its place.
+    cancelTransition();
     // A preloaded next track swaps in on the same tick this one ends, so what
     // is left between songs is the player's start latency, not a network round
     // trip. Without one, the next stream is resolved as it always was.
@@ -661,7 +599,7 @@ export const Player = () => {
     const nextId = nextVideoIdRef.current;
     if (element !== null && nextId) {
       handingOverRef.current = true;
-      stagedRef.current = { videoId: nextId, element, fadeSeconds: 0 };
+      stagedRef.current = { videoId: nextId, element };
     }
     void playNext().then((advanced) => {
       if (!advanced) {
@@ -671,7 +609,7 @@ export const Player = () => {
         setIsPlaying(false);
       }
     });
-  }, [finishSleep, loop, playAudio, playNext, restart, stagedElement]);
+  }, [cancelTransition, finishSleep, loop, playAudio, playNext, restart, stagedElement]);
 
   // A song change either lands in the idle element that is already buffering it
   // or loads into the active one. Either way the song before it stops here.
@@ -681,7 +619,6 @@ export const Player = () => {
     const staged = stagedRef.current;
     stagedRef.current = null;
     handingOverRef.current = false;
-    cancelPendingFade();
     setDuration(Number(song.durationSeconds));
     failedRef.current = null;
     sleepStoppedRef.current = null;
@@ -694,7 +631,7 @@ export const Player = () => {
       setIsPlaying(false);
       setElapsedTime(resume.position);
       playhead.set(resume.position);
-      endTransfer();
+      cancelTransition();
       activate(activeIndexRef.current);
       loadStream(song.videoId, false, resume.position);
       return;
@@ -712,56 +649,86 @@ export const Player = () => {
         // A load still in flight belongs to the element being retired.
         requestRef.current += 1;
         ignorePauseRef.current = false;
-        // Entering on a beat means starting a little way into the track, which
-        // has to happen before it is told to play.
-        if (staged.startAt) into.currentTime = staged.startAt;
         activate(staged.element);
-        startTransfer(from, staged.element, staged.fadeSeconds);
-        playAudio(into);
+        if (transitionRef.current?.into !== into) {
+          // No blend: the old song has ended, and this one starts in its place.
+          cancelTransition();
+          releaseElement(from);
+          setLevel(staged.element, 1, 0, 0);
+          playAudio(into);
+        }
+        // A hand-over starts the song before the player moves to it, so the
+        // `playing` event that writes history has already gone by unheard.
+        if (!into.paused && into.readyState >= 3) recordHistory(song);
         return;
       }
     }
 
-    endTransfer();
+    cancelTransition();
     activate(activeIndexRef.current);
     loadStream(song.videoId);
-  }, [activate, cancelPendingFade, currentSong?.videoId, endTransfer, loadStream, playAudio, startTransfer]);
+  }, [
+    activate,
+    cancelTransition,
+    currentSong?.videoId,
+    loadStream,
+    playAudio,
+    recordHistory,
+    releaseElement,
+    setLevel,
+  ]);
 
-  // The song ending under a blend would otherwise be noticed twice, by the
-  // timer and by the element, so only the timer starts one.
+  // The end of the song is watched for here, and the hand-over that fits the
+  // two songs is armed a little ahead of its first move. The song ending under
+  // a blend would otherwise be noticed twice, by this timer and by the
+  // element, so only the timer starts one.
   useEffect(() => {
     if (!isPlaying) return;
     const timer = window.setInterval(() => {
-      if (!playingRef.current || handingOverRef.current || transferRef.current) return;
+      if (!playingRef.current || handingOverRef.current || transitionRef.current) return;
       if (crossfadeSeconds <= 0 || loop || sleepModeRef.current === "song") return;
       const audio = audioRefs.current[activeIndexRef.current];
       if (!audio || audio.paused) return;
       const total = audio.duration;
       if (!Number.isFinite(total) || total <= 0) return;
-      if (total - audio.currentTime > crossfadeSeconds) return;
-      startCrossfade();
+      // A blend starts only into a song that is already buffered: a fade that
+      // opens a hole is worse than no fade.
+      const element = stagedElement();
+      if (element === null) return;
+      const outgoing = { duration: total, analysis: automix ? (analysisFor(songVideoIdRef.current) ?? null) : null };
+      const incoming = automix ? (analysisFor(nextVideoIdRef.current) ?? null) : null;
+      const position = audio.currentTime;
+      let plan = planTransition(outgoing, incoming, crossfadeSeconds, automix);
+      // A seek past the start of a beat-matched plan leaves the plain blend to fall back on.
+      // A cut thins the old song out before the new one starts, so a plan's
+      // first move is whichever of the two comes first, and it is missed only
+      // once both have gone by.
+      const missed = (candidate: TransitionPlan) =>
+        position > Math.max(candidate.from, candidate.launchAt) + MISSED_START_SECONDS;
+      if (plan.kind !== "crossfade" && missed(plan)) plan = planCrossfade(outgoing, incoming, crossfadeSeconds);
+      if (position < Math.min(plan.from, plan.launchAt) - ARM_LEAD_SECONDS) return;
+      if (missed(plan)) {
+        if (plan.to - position < MIN_CROSSFADE_SECONDS) return;
+        plan = planRemaining(position, plan);
+      }
+      beginTransition(plan, element);
     }, CROSSFADE_POLL_MS);
-    return () => {
-      window.clearInterval(timer);
-      // A blend that was waiting for its beat must not fire after the pause,
-      // seek or setting change that ended this poll.
-      cancelPendingFade();
-    };
-  }, [cancelPendingFade, crossfadeSeconds, isPlaying, loop, startCrossfade]);
+    return () => window.clearInterval(timer);
+  }, [automix, beginTransition, crossfadeSeconds, isPlaying, loop, stagedElement]);
 
-  // Read the beat of the playing song and the one after it, off the playback
-  // path: a measured song costs one small cache call, a new one costs a prefix
-  // of its stream once, ever.
+  // Measure the playing song and the one after it, off the playback path: a
+  // measured song costs one small cache call, a new one is downloaded and
+  // decoded once, ever.
   useEffect(() => {
-    if (!automix) return;
-    void ensureTempo(currentSong?.videoId ?? null);
-    void ensureTempo(nextVideoIdRef.current);
-  }, [automix, currentQueueIndex, currentSong?.videoId, ensureTempo, queue]);
+    if (!automix || crossfadeSeconds <= 0) return;
+    void requestAnalysis(currentSong?.videoId);
+    void requestAnalysis(nextVideoIdRef.current);
+  }, [automix, crossfadeSeconds, currentQueueIndex, currentSong?.videoId, queue]);
 
   // Buffer the next track while this one plays. A blend in flight has both
   // elements in use, so staging waits for the revision bump that ends it.
   useEffect(() => {
-    if (transferRef.current) return;
+    if (transitionRef.current) return;
     const nextId = nextVideoIdRef.current;
     if (!nextId || nextId === currentSong?.videoId) return;
     // A song whose preload failed is not staged again, but its stream can
@@ -795,14 +762,11 @@ export const Player = () => {
     setActiveAudio(audioRefs.current[activeIndexRef.current]);
     return () => {
       setActiveAudio(null);
-      transferRef.current?.ramp?.cancel();
-      if (pendingFadeRef.current !== null) window.clearTimeout(pendingFadeRef.current);
+      transitionRef.current?.cancel();
     };
   }, []);
 
   useEffect(() => {
-    // A blend picks the new level up on its next frame.
-    if (transferRef.current) return;
     applyMasterVolume();
   }, [applyMasterVolume, gain, normalizeVolume]);
 
@@ -958,8 +922,7 @@ export const Player = () => {
       if (loop && length > 0 && time >= length - 0.25) return;
       // Pausing mid-blend takes the old song with it; resuming plays the new
       // one alone rather than reviving a half-faded tail.
-      cancelPendingFade();
-      endTransfer();
+      cancelTransition();
       playingRef.current = false;
       setIsPlaying(false);
     },
@@ -980,12 +943,13 @@ export const Player = () => {
     },
     onError: (event) => {
       const node = event.currentTarget;
-      const index = node === audioRefs.current[0] ? 0 : 1;
       if (!isCurrent(node)) {
         // A tail is on its way out anyway. A preload that cannot be fetched is
         // dropped for this session, so that song is loaded the ordinary way
         // when it comes up instead of being fetched in a loop.
-        if (transferRef.current?.from === index) return;
+        if (transitionRef.current?.out === node) return;
+        // The next song failing under a hand-over leaves the old one to play out.
+        if (transitionRef.current?.into === node) cancelTransition();
         const failedId = node.dataset.videoId;
         if (failedId) unwarmableRef.current.add(failedId);
         node.dataset.videoId = "";

@@ -26,6 +26,7 @@ Version 2 is a rebuild in Rust on [Tauri](https://tauri.app). It replaces the Py
 - Lyrics that follow the song line by line, and a translation into the language you pick
 - A Now Playing view: big cover art and lyrics, filling the window
 - An equalizer: ten bands, bass and treble shelves and a manual preamp
+- Beat matching: songs close in tempo are lined up bar on bar and blended in time, and songs that are not change over on a bar line
 - Crossfade, volume levelling between songs, and a data-saver stream for slow connections
 - A sleep timer that stops after a set time or at the end of the song
 - Pick up where you left off: the last queue and position come back on the next start

@@ -55,7 +55,7 @@ family!(ARTIST, "artist", WEEK, 0, 1);
 family!(LYRICS, "lyrics", WEEK, 0, 1);
 family!(LYRICS_TRANSLATED, "lyrics-translated", WEEK, 0, 1);
 family!(TUNER, "tuner", DAY / 2, 0, 1);
-family!(TEMPO, "tempo", 4 * WEEK, 0, 1);
+family!(TRACK_ANALYSIS, "track-analysis", 26 * WEEK, 0, 1);
 family!(THUMB, "thumb", DAY, 0, 1);
 family!(COLOR, "color", 4 * WEEK, 0, 4);
 family!(SONG_INFO, "song-info", HOUR, 0, 1);

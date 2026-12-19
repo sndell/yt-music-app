@@ -229,7 +229,7 @@ const handlers: Record<string, (...args: never[]) => unknown> = {
   get_audio_stream: () => ({ url: silentWav(), mimeType: "audio/wav", bitrate: 64, itag: 0, audioQuality: "AUDIO_QUALITY_MEDIUM", expiresInSeconds: 21_600, loudnessDb: 3.2, durationSeconds: 200 }),
   get_recommended_playlists: () => ({ playlistIds: ["PL1", "PL2"] }),
   get_search_suggestions: () => [],
-  get_song_tempo: () => null,
+  get_track_analysis: () => null,
 };
 
 const click = (match: (element: HTMLElement) => boolean) =>

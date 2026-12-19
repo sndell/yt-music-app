@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeading } from "@/components/ui/PageHeading";
 import { Switch } from "@/components/ui/Switch";
 import { PyBridge } from "@/lib/api";
+import { saveAutomix, useAutomix } from "@/lib/automix";
 import { saveCrossfadeSeconds, useCrossfadeSeconds } from "@/lib/crossfade";
 import { saveHorizontalNav, useHorizontalNav } from "@/lib/horizontalNav";
 import { Dot } from "@/components/ui/Dot";
@@ -157,6 +158,14 @@ export const Settings = () => {
   const [navWorking, setNavWorking] = useState(false);
   const crossfade = useCrossfadeSeconds();
   const [crossfadeWorking, setCrossfadeWorking] = useState(false);
+  const automix = useAutomix();
+  const [automixWorking, setAutomixWorking] = useState(false);
+
+  const saveBeatMatching = async (enabled: boolean) => {
+    setAutomixWorking(true);
+    await saveAutomix(enabled);
+    setAutomixWorking(false);
+  };
 
   const saveNav = async (enabled: boolean) => {
     setNavWorking(true);
@@ -292,6 +301,19 @@ export const Settings = () => {
                     options={CROSSFADE_CHOICES}
                     disabled={crossfadeWorking}
                     onChange={(seconds) => void saveCrossfade(seconds)}
+                  />
+                }
+              />
+              <SettingsRow
+                title="Beat matching"
+                description="Keeps the two songs on one beat through the crossfade and hands the bass over on a bar line. Songs too far apart in tempo change over on a single bar, and songs with no steady beat keep the plain crossfade. Each song is downloaded once more, to be measured."
+                detail={crossfade === 0 ? "Needs crossfade on." : null}
+                control={
+                  <Switch
+                    checked={automix && crossfade > 0}
+                    onChange={(enabled) => void saveBeatMatching(enabled)}
+                    disabled={automixWorking || crossfade === 0}
+                    label="Beat matching"
                   />
                 }
               />

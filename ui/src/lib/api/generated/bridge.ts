@@ -1,7 +1,7 @@
 // Hand-maintained. Mirrors the dispatcher in desktop/core/src/api.rs: one
 // wrapper per method in methods.ts, with the defaults the backend applies.
 
-import type { AppSettings, EqualizerSettings, LikeStatus, PlaylistItemRef, PlaylistPatch, PlaylistPrivacy, SavedSession, SearchFilter, SearchScope } from "../types";
+import type { AppSettings, EqualizerSettings, LikeStatus, PlaylistItemRef, PlaylistPatch, PlaylistPrivacy, SavedSession, SearchFilter, SearchScope, TrackAnalysis } from "../types";
 
 import { callPython } from "../transport";
 
@@ -29,11 +29,9 @@ export const PyBridge = {
   getArtist: (channelId: string, forceRefresh: boolean = false) => callPython("get_artist", channelId, forceRefresh),
   /** Fetch the rest of an artist release shelf. */
   getArtistAlbums: (channelId: string, params: string) => callPython("get_artist_albums", channelId, params),
-  /** The opening of a song's stream, for the page's tempo analysis. */
-  getAudioSample: (videoId: string) => callPython("get_audio_sample", videoId),
   /** Direct audio URL for a song on the signed-in account. */
   getAudioStream: (videoId: string, refresh: boolean = false) => callPython("get_audio_stream", videoId, refresh),
-  /** Whether a blend waits for the beat of the song that is ending. */
+  /** Whether a transition lines the next song's beat up with this one's. */
   getAutomix: () => callPython("get_automix"),
   /** Return YouTube Music's charts for one country. */
   getCharts: (country: string = "ZZ", forceRefresh: boolean = false) => callPython("get_charts", country, forceRefresh),
@@ -90,8 +88,8 @@ export const PyBridge = {
   getSongInfo: (videoId: string) => callPython("get_song_info", videoId),
   /** YouTube Music's Related tab for the song that started the queue. */
   getSongRelated: (relatedId: string) => callPython("get_song_related", relatedId),
-  /** The beat estimate kept for a song, or null when it has never been measured. */
-  getSongTempo: (videoId: string) => callPython("get_song_tempo", videoId),
+  /** The beat and extents measured for a song, or null when it has never been measured. */
+  getTrackAnalysis: (videoId: string) => callPython("get_track_analysis", videoId),
   /** Every published release, newest first, and what each change was. */
   getUpdateHistory: () => callPython("get_update_history"),
   /** The running version and the newest published release. */
@@ -124,7 +122,7 @@ export const PyBridge = {
   reportPlaybackError: (videoId: string, code: number, message: string = "", retried: boolean = false) => callPython("report_playback_error", videoId, code, message, retried),
   /** Search YouTube Music. */
   search: (query: string, filter: SearchFilter | "" = "", scope: SearchScope | "" = "", limit: number = 30) => callPython("search", query, filter, scope, limit),
-  /** Save the beat-aligned blend choice and return the stored value. */
+  /** Save the beat matching choice and return the stored value. */
   setAutomix: (enabled: boolean) => callPython("set_automix", enabled),
   /** Save the crossfade length and return the stored value. */
   setCrossfadeSeconds: (seconds: number) => callPython("set_crossfade_seconds", seconds),
@@ -146,8 +144,8 @@ export const PyBridge = {
   signIn: () => callPython("sign_in"),
   /** Remove saved headers and clear the WebView profile. */
   signOut: () => callPython("sign_out"),
-  /** Keep an estimate measured in the page, so this song costs nothing next time. */
-  storeSongTempo: (videoId: string, bpm: number, offset: number) => callPython("store_song_tempo", videoId, bpm, offset),
+  /** Keep what the page measured from a song, so it is decoded once and not on every play. */
+  storeTrackAnalysis: (videoId: string, analysis: TrackAnalysis) => callPython("store_track_analysis", videoId, analysis),
   /** Lyrics for a song in another language, split like the original. */
   translateLyrics: (videoId: string, language: string = "en") => callPython("translate_lyrics", videoId, language),
   /** Show the current song on Discord, or clear it when nothing is playing. */
