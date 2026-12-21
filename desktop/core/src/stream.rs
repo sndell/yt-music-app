@@ -6,10 +6,14 @@
 //! endpoint with the session's visitor id. Both are requested at once and the
 //! first in preference order that passes verification wins.
 //!
-//! Every URL is verified with two small ranged reads, the head and the middle
-//! of the file, because gated clients answer the head and 403 the rest. The
-//! middle comes from the file's own length: a fixed offset is past the end of
-//! a short song and googlevideo answers 416, which reads like a refusal.
+//! Every URL is verified with two small ranged reads, the head and the end of
+//! the file, because a gated URL answers the first megabyte or so and 403s the
+//! rest. The end comes from the file's own length: a fixed offset is past the
+//! end of a short song and googlevideo answers 416, which reads like a refusal.
+//!
+//! YouTube gates by visitor id: some ids are refused for every song while the
+//! next one minted plays them all. So a refusal of that kind replaces the id and
+//! asks again.
 
 use crate::api::Core;
 use crate::cache::TRACK_ANALYSIS;
@@ -22,6 +26,20 @@ use std::time::{Duration, Instant};
 
 const VERIFY_BYTES: u64 = 2047;
 const DEADLINE: Duration = Duration::from_secs(25);
+/// Visitor ids tried for one song. About one new id in five is refused.
+const VISITOR_TRIES: usize = 5;
+
+/// A refusal aimed at the visitor id rather than the song.
+#[derive(Debug)]
+struct VisitorRefused(String);
+
+impl std::fmt::Display for VisitorRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for VisitorRefused {}
 
 struct ClientSpec {
     name: &'static str,
@@ -184,15 +202,19 @@ async fn verify(http: &reqwest::Client, url: &str, agent: &str) -> Result<String
     if !(status == 200 || status == 206) || !kind.starts_with("audio/") {
         bail!("HTTP {status} {kind}");
     }
-    let middle = total.map(|t| t / 2).unwrap_or(2_000_000);
-    let (mut deep, deep_total, _) = range_read(http, url, agent, middle).await?;
+    let last = |t: u64| t.saturating_sub(VERIFY_BYTES + 1);
+    let offset = total.map(last).unwrap_or(2_000_000);
+    let (mut deep, deep_total, _) = range_read(http, url, agent, offset).await?;
     if deep == 416 {
-        if let Some(t) = deep_total.filter(|t| t / 2 > 0 && t / 2 < middle) {
-            deep = range_read(http, url, agent, t / 2).await?.0;
+        if let Some(t) = deep_total.filter(|t| *t > 0 && last(*t) < offset) {
+            deep = range_read(http, url, agent, last(t)).await?.0;
         }
     }
+    if deep == 403 {
+        return Err(VisitorRefused("HTTP 403 past the start of the file".into()).into());
+    }
     if !(deep == 200 || deep == 206) {
-        bail!("HTTP {deep} on a mid-file range");
+        bail!("HTTP {deep} at the end of the file");
     }
     Ok(format!("HTTP {status} {kind}"))
 }
@@ -202,6 +224,10 @@ async fn attempt(core: &Arc<Core>, spec: &'static ClientSpec, video_id: &str, st
     let status = data.pointer("/playabilityStatus/status").and_then(Value::as_str).unwrap_or("");
     if status != "OK" {
         let reason = data.pointer("/playabilityStatus/reason").and_then(Value::as_str).map(str::to_string);
+        // The age gate shares this status, and no visitor id gets past that one.
+        if status == "LOGIN_REQUIRED" && reason.as_deref().is_some_and(|r| r.contains("bot")) {
+            return Err(VisitorRefused(reason.unwrap_or_default()).into());
+        }
         bail!(reason.unwrap_or_else(|| format!("{} refused this song", spec.name)));
     }
     let formats = audio_formats(&data);
@@ -258,33 +284,43 @@ async fn resolve(core: &Arc<Core>, video_id: &str, refresh: bool) -> Result<Reso
     let mut order: Vec<&'static ClientSpec> = CLIENTS.iter().collect();
     order.sort_by_key(|c| refused.contains(c.name));
 
-    // Ask every client at once, then take the first success in preference
-    // order: the preferred client's answer is not held up by a slower one.
-    let handles: Vec<_> = order
-        .iter()
-        .map(|spec| {
-            let (core, id) = (Arc::clone(core), video_id.to_string());
-            let spec: &'static ClientSpec = spec;
-            tokio::spawn(async move { tokio::time::timeout(DEADLINE, attempt(&core, spec, &id, sts, saver)).await })
-        })
-        .collect();
     let mut failures = Vec::new();
-    for (spec, handle) in order.iter().zip(handles) {
-        let result = match handle.await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(anyhow!("timed out")),
-            Err(e) => Err(anyhow!("{e}")),
-        };
-        match result {
-            Ok(resolved) => {
-                core.streams.cache.lock().insert(video_id.to_string(), resolved.clone());
-                return Ok(resolved);
-            }
-            Err(e) => {
-                log::warn!("Audio stream {video_id}: {} attempt failed: {e:#}", spec.name);
-                failures.push(format!("{}: {e}", spec.name));
+    for round in 1..=VISITOR_TRIES {
+        let visitor = core.client.visitor_id().await;
+        // Ask every client at once, then take the first success in preference
+        // order: the preferred client's answer is not held up by a slower one.
+        let handles: Vec<_> = order
+            .iter()
+            .map(|spec| {
+                let (core, id) = (Arc::clone(core), video_id.to_string());
+                let spec: &'static ClientSpec = spec;
+                tokio::spawn(async move { tokio::time::timeout(DEADLINE, attempt(&core, spec, &id, sts, saver)).await })
+            })
+            .collect();
+        failures.clear();
+        let mut visitor_refused = false;
+        for (spec, handle) in order.iter().zip(handles) {
+            let result = match handle.await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(anyhow!("timed out")),
+                Err(e) => Err(anyhow!("{e}")),
+            };
+            match result {
+                Ok(resolved) => {
+                    core.streams.cache.lock().insert(video_id.to_string(), resolved.clone());
+                    return Ok(resolved);
+                }
+                Err(e) => {
+                    log::warn!("Audio stream {video_id}: {} attempt failed: {e:#}", spec.name);
+                    visitor_refused |= e.is::<VisitorRefused>();
+                    failures.push(format!("{}: {e}", spec.name));
+                }
             }
         }
+        if !visitor_refused || round == VISITOR_TRIES || !core.client.renew_visitor(visitor.as_deref()).await {
+            break;
+        }
+        log::info!("Audio stream {video_id}: YouTube refused this visitor id; trying a new one");
     }
     bail!("This song could not be played. {}", failures.join("; "))
 }

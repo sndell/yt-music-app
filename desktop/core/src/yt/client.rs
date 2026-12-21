@@ -26,6 +26,8 @@ pub struct Client {
     auth: RwLock<Option<Auth>>,
     visitor: RwLock<Option<String>>,
     js_url: RwLock<Option<String>>,
+    /// Held while a visitor id is replaced, so songs that fail together share one.
+    renewing: tokio::sync::Mutex<()>,
     inflight: Mutex<HashMap<String, Flight>>,
     pub language: String,
     pub location: RwLock<Option<String>>,
@@ -53,6 +55,7 @@ impl Client {
             auth: RwLock::new(auth),
             visitor: RwLock::new(visitor),
             js_url: RwLock::new(None),
+            renewing: tokio::sync::Mutex::new(()),
             inflight: Mutex::new(HashMap::new()),
             language: "en".into(),
             location: RwLock::new(None),
@@ -116,13 +119,37 @@ impl Client {
                 return Some((v.to_string(), js.to_string()));
             }
         }
+        self.mint_visitor(ORIGIN).await
+    }
+
+    /// Replace a visitor id YouTube refuses to stream to. False when no new one
+    /// could be had. A caller that lost the race to another song's renewal keeps
+    /// that song's id instead of asking for one more.
+    pub async fn renew_visitor(&self, stale: Option<&str>) -> bool {
+        let _held = self.renewing.lock().await;
+        if self.visitor.read().as_deref() != stale {
+            return true;
+        }
+        // Either page now and then answers with a redirect loop instead of itself.
+        for origin in [ORIGIN, "https://www.youtube.com"] {
+            if self.mint_visitor(origin).await.is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Load a page as a new visitor and keep the id it hands out.
+    async fn mint_visitor(&self, origin: &str) -> Option<(String, String)> {
         // SOCS=CAI answers the EU consent wall ("reject all"); without it the
         // page is a redirect to consent.youtube.com and carries no ytcfg.
-        let page = self.http.get(ORIGIN).header("cookie", "SOCS=CAI").send().await.ok()?.text().await.ok()?;
+        let page = self.http.get(origin).header("cookie", "SOCS=CAI").send().await.ok()?.text().await.ok()?;
         let visitor = regex::Regex::new(r#""VISITOR_DATA":"([^"]+)""#).ok()?.captures(&page)?.get(1)?.as_str().to_string();
         let js = regex::Regex::new(r#""jsUrl":"([^"]+)""#).ok()?.captures(&page).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()).unwrap_or_default();
         *self.visitor.write() = Some(visitor.clone());
         *self.js_url.write() = Some(js.clone());
+        let path = crate::paths::data_dir().join("visitor.json");
+        let now = chrono::Utc::now().timestamp();
         let _ = std::fs::write(&path, json!({ "at": now, "visitor": visitor, "jsUrl": js }).to_string());
         Some((visitor, js))
     }
