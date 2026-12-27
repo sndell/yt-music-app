@@ -4,8 +4,8 @@ import type { UpdateStatus } from "@/lib/api/types";
 
 /**
  * The update check, read once per session and shared, so the Sidebar badge and
- * the Settings section show the same answer without each asking Python. Python
- * owns the check itself (warmed at startup, cached in memory for hours); this
+ * the Settings section show the same answer without each asking Rust. Rust
+ * owns the check itself (run on the first ask, cached in memory for hours); this
  * only mirrors its status().
  */
 interface UpdateState {
@@ -22,8 +22,8 @@ const publish = (state: UpdateState) => {
   for (const listener of listeners) listener(state);
 };
 
-// One read per session: a failed check publishes its error and stops polling,
-// because Python already retries on its own TTL.
+// One read per session, with no polling: a failed check publishes its error,
+// and Rust lets a later call ask GitHub again after a minute.
 const load = () => {
   loading ??= PyBridge.getUpdateStatus().then((result) => {
     loading = null;

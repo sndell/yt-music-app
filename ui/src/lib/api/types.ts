@@ -39,7 +39,7 @@ export type PlaylistSummary = {
 };
 
 /**
- * The sidebar's playlist list ("liked playlists"), cached whole in Python so a
+ * The sidebar's playlist list ("liked playlists"), cached whole in Rust so a
  * launch paints it from disk and refreshes behind the list.
  */
 export interface LibraryPlaylists {
@@ -84,7 +84,7 @@ export interface LibraryArtist {
   thumbnails: Thumbnail[];
 }
 
-/** Saved library lists. Cached whole in Python, so each paints from disk. */
+/** Saved library lists. Cached whole in Rust, so each paints from disk. */
 export interface LibrarySongs {
   songs: Track[];
   fromCache?: boolean;
@@ -667,7 +667,7 @@ export interface SearchResult {
 /** One YouTube Music search suggestion: the plain text the flyout completes with. */
 export type SearchSuggestion = string;
 
-/** One renderer console entry, forwarded to Python in dev through dev_log. */
+/** One renderer console entry, forwarded to Rust in dev through dev_log. */
 export interface DevLogEntry {
   level: "log" | "warn" | "error";
   message: string;

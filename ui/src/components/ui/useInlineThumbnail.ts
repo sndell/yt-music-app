@@ -3,7 +3,7 @@ import { PyBridge } from "@/lib/api";
 
 /**
  * Cover URL for a row, with an inline fallback when YouTube will not serve the
- * thumbnail. Python re-encodes it as a data URL; if that fails too, the icon
+ * thumbnail. Rust re-encodes it as a data URL; if that fails too, the icon
  * stays. The same URL is retried once, never twice.
  *
  * Five row components held a verbatim 14-line copy of this before.

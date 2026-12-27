@@ -1,11 +1,14 @@
 dist/
-build/work/
+/build/
 
-__pycache__/
-*.py[cod]
+# The Python build is gone from the tree, but a checkout that ran it still has
+# its state here, and app/browser.json is a signed-in session.
+/app/
+
 *.tsbuildinfo
 
 .cursor/
 .vscode/
 .claude/settings.local.json
+.claude/worktrees/
 .pstack/

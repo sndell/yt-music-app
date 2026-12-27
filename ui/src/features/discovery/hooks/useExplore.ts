@@ -11,7 +11,7 @@ export type ExploreData = {
 };
 
 /**
- * The Explore feed. Python caches the whole feed for a week and marks a cached
+ * The Explore feed. Rust caches the whole feed for a week and marks a cached
  * one `fromCache`, so the page paints from disk first and swaps in a fresh read
  * behind it.
  *

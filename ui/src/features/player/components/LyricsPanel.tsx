@@ -41,7 +41,7 @@ const useActiveLine = (lines: LyricLine[]) => {
  * YouTube Music returns timings for some songs and a plain block for others, so
  * the timed view highlights the playing line and the plain view is shown as is.
  * A timed line is a play position too: clicking one seeks the song to it. The
- * translate button asks Python for a copy in the picked language, which carries
+ * translate button asks Rust for a copy in the picked language, which carries
  * the original's timings, and swaps it in until it is pressed again.
  */
 export const LyricsPanel = ({

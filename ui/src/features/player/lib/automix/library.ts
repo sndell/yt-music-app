@@ -3,7 +3,7 @@
  *
  * The page is the only place a stream can be decoded, and the loopback proxy
  * is what lets it read one: the whole file comes down in about half a second,
- * decodes at a tenth of its sample rate, and is measured in a worker. Python
+ * decodes at a tenth of its sample rate, and is measured in a worker. Rust
  * keeps the result, so a song costs this once and a cache read after that.
  */
 

@@ -5,7 +5,7 @@ import type { AppSettings, EqualizerSettings, LikeStatus, PlaylistItemRef, Playl
 
 import { callPython } from "../transport";
 
-/** Type-safe access to every shipped Python API method. */
+/** Type-safe access to every shipped API method. */
 export const PyBridge = {
   /** Add songs to one of the user's playlists. */
   addPlaylistItems: (playlistId: string, videoIds: string[], duplicates: boolean = false) => callPython("add_playlist_items", playlistId, videoIds, duplicates),

@@ -11,7 +11,7 @@ export type MoodPlaylistsData = {
 
 /**
  * One mood or genre category's playlists, keyed by the category's own params
- * token. Python caches each category for a week, so a second open paints from
+ * token. Rust caches each category for a week, so a second open paints from
  * disk and refreshes behind it.
  */
 export const useMoodPlaylists = (params: string): MoodPlaylistsData => {

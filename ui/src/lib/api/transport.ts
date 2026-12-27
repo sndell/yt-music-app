@@ -1,12 +1,12 @@
 /**
  * The transport: calling the backend and wrapping the answer.
  *
- * Two backends answer the same method names. The Tauri shell takes one `api`
- * command with the method name and its positional arguments; the pywebview
- * window exposes each method on `window.pywebview.api`.
+ * The Tauri shell takes one `api` command with the method name and its
+ * positional arguments. A browser tab has no shell, so the dev mock backend
+ * exposes each method on `window.pywebview.api` instead.
  *
- * The method list is not here; `generated/bridge.ts` derives it from the
- * declarations in `app/features/music_api.py` and `app/main.py`.
+ * The method list is not here; it is `generated/methods.ts`, and
+ * `desktop/core/tests/contract.rs` checks it against the Rust handlers.
  */
 
 import { invoke } from "@tauri-apps/api/core";
@@ -150,7 +150,7 @@ export async function callPython<M extends ApiMethodName>(
     const ready = await waitForMethod(method);
 
     if (!ready) {
-      log("error", `Method "${method}" not found on Python API (timeout)`);
+      log("error", `Method "${method}" not found on the backend (timeout)`);
       return { success: false, error: { code: "METHOD_NOT_FOUND", message: `Method "${method}" not found` } };
     }
 
@@ -170,7 +170,7 @@ export async function callPython<M extends ApiMethodName>(
 /**
  * Paint a cached payload, then replace it when a background fetch finishes.
  *
- * Python marks a cached payload `stale` when it is older than the family's
+ * Rust marks a cached payload `stale` when it is older than the family's
  * refresh window, so a route change that lands inside that window paints from
  * disk and stops: no second call, no re-render of a feed that has not moved.
  * `force` reads the cache first for something to paint, then fetches anyway.

@@ -28,7 +28,7 @@ export const PopoutApp = () => {
   const { state, send } = usePopoutChannel();
   const [prefs, setPrefs] = useState<PopoutPrefs | null>(null);
   // The window's own height decides the layout, so a resize from anywhere (the
-  // chevron, a restore at startup) lands on the right surface. Python owns the
+  // chevron, a restore at startup) lands on the right surface. Rust owns the
   // size; this page reads it.
   const [collapsed, setCollapsed] = useState(() => window.innerHeight < COLLAPSED_MAX_HEIGHT);
 
@@ -86,7 +86,7 @@ export const PopoutApp = () => {
       <PlaylistProvider>
         {/* No header band: the window buttons render inside the section below,
             and every non-interactable surface here is a drag region (see
-            `DRAG_REGION_DIRECT_TARGET_ONLY` in app/main.py). */}
+            `mirrorDragRegions` in lib/api/transport.ts). */}
         <div className="flex h-screen flex-col overflow-hidden bg-primary text-primary">
           {collapsed ? (
             <CollapsedStrip

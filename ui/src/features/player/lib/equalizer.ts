@@ -5,7 +5,7 @@
  * Both elements run in one context, so a transition can set each song's level
  * and low end on the audio thread, where a step is a sample and not a frame.
  * The filters sit in Chromium's own render path, so none of this costs an
- * extra decode, a second audio device or added latency. Python only stores
+ * extra decode, a second audio device or added latency. Rust only stores
  * the settings; the audio itself never leaves the page.
  */
 
@@ -16,7 +16,7 @@ import type { EqualizerSettings } from "@/lib/api/types";
 /** Band centres in Hz, low to high. The stored settings carry one gain each. */
 export const EQUALIZER_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 
-/** Slider travel, in dB, and the limit Python refuses to store past. */
+/** Slider travel, in dB, and the limit Rust clamps stored gains to. */
 export const EQUALIZER_GAIN_LIMIT = 12;
 
 /** Octave-spaced bands cross at about -3 dB with this Q, like a graphic EQ. */

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PyBridge } from "@/lib/api";
 
 /**
- * The crossfade length in seconds, kept in Python's preferences.json so it
+ * The crossfade length in seconds, kept in the Rust side's preferences.json so it
  * survives a restart. Same shape as the horizontal nav toggle: a module-cache
  * singleton, because Settings is the only writer and the player is the only
  * reader that has to react while the window is open.
@@ -15,7 +15,7 @@ const publish = (seconds: number) => {
   for (const listener of listeners) listener(seconds);
 };
 
-/** Saves the choice through Python and notifies every reader on success. */
+/** Saves the choice through Rust and notifies every reader on success. */
 export const saveCrossfadeSeconds = async (seconds: number) => {
   const result = await PyBridge.setCrossfadeSeconds(seconds);
   if (result.success) publish(result.data);

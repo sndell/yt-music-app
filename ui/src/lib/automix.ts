@@ -3,7 +3,7 @@ import { PyBridge } from "@/lib/api";
 
 /**
  * Whether a transition lines the next song's beat up with this one's, kept in
- * Python's preferences.json. Same shape as the crossfade length beside it: a
+ * the Rust side's preferences.json. Same shape as the crossfade length beside it: a
  * module-cache singleton, because Settings is the only writer and the player
  * the only reader that has to react while the window is open.
  */
@@ -15,7 +15,7 @@ const publish = (enabled: boolean) => {
   for (const listener of listeners) listener(enabled);
 };
 
-/** Saves the choice through Python and notifies every reader on success. */
+/** Saves the choice through Rust and notifies every reader on success. */
 export const saveAutomix = async (enabled: boolean) => {
   const result = await PyBridge.setAutomix(enabled);
   if (result.success) publish(result.data);

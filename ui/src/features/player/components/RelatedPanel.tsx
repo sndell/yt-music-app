@@ -72,7 +72,7 @@ const RelatedRow = ({ item, playing, onActivate }: { item: RelatedItem; playing:
  * comes from that same response and names the song, so the panel stays honest
  * after Next moves the player to a different track.
  *
- * A failed read raises in Python and lands here as an error with a retry; an
+ * A failed read fails in Rust and lands here as an error with a retry; an
  * answer of no sections is the empty state, and the two never share a face. The
  * request id is captured before the call and compared when it resolves, because
  * a flag cleared by the effect can be re-armed before the answer lands.

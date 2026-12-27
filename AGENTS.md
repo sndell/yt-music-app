@@ -2,7 +2,7 @@
 
 YTMusic is a Windows desktop client for YouTube Music. Version 2 is a Rust app on Tauri v2: the UI is Vite in `ui`, the window is `desktop/app`, and everything that talks to YouTube lives in `desktop/core` (the `ytm-core` crate), which has no Tauri in it. The page calls Rust through one Tauri command, `api`, which only exists inside the desktop window. A browser tab on the Vite port does not have it; open `http://localhost:1420/?mock` there for the dev mock backend instead.
 
-The Python build (`app/`, `build/`, `start.ps1`) is still in the repo as a reference for behaviour. It no longer ships. Much of the knowledge in **App notes** below was learned on it and still holds for the port, which uses the same method names.
+The Python build (`app/`, `build/`, `start.ps1`) is no longer in the tree. Its last source is at tag `v1.0.2`: read a file with `git show v1.0.2:app/features/music_api.py`, or search it with `git grep <text> v1.0.2 -- app`. An older checkout can still have an ignored `app/` folder holding `browser.json` and a WebView2 profile, so do not delete it or force-add it. Much of the knowledge in **App notes** below was learned on it and still holds for the port, which uses the same method names.
 
 These notes are good defaults, not hard rules. The developer's request wins over anything here. When a rule fights the task in front of you, say so instead of breaking it quietly.
 
@@ -159,7 +159,7 @@ There is no UI test suite, so the proof is the diff, `.\check.ps1`, the running 
 - Reason about the diff first. It is the cheapest check.
 - `.\check.ps1` from the repo root runs `cargo test -p ytm-core`, `cargo clippy --workspace -- -D warnings`, `pnpm exec tsc -b` and `pnpm exec eslint . --quiet`. CI runs the same script. If it fails, fix the named problem rather than the check. A clippy suggestion can change behaviour: `fold` to `any` short-circuits, which matters when the closure has a side effect.
 - Types alone, from `ui`: `pnpm exec tsc -b`. `tsconfig.json` there is a solution file with `files: []`, so `tsc --noEmit` compiles nothing and exits 0.
-- A parser change: run the method through `ytm` and compare with what the Python build returns for the same id, when that matters.
+- A parser change: run the method through `ytm` and compare with what the Python build (tag `v1.0.2`) does with the same response, when that matters.
 - Then run `.\desktop\dev.ps1` and drive the app through `devctl.ps1`: `health`, `call`, `eval` and `logs`. `Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length` counts broken covers on a page.
 - A dev window is a real window on the desktop, so someone at the machine can play a song while you work, and the history line in the log will look like yours. Stop the window when the run ends.
 - Stop as soon as the evidence covers the change, and never re-run a check you already ran.
@@ -170,7 +170,7 @@ A debug build is created with DevTools enabled; the page's own context menu is t
 
 ## App notes
 
-Most of what follows was learned on the Python build and carried into the port, so it names Python files. The Rust homes: `music_api.py` and `app/features/music/` are `desktop/core/src/methods/` and `yt/parse/`; `app/contract/cache.py` is `desktop/core/src/cache.rs` (a version number per family instead of a shape hash); `app/util/audio_proxy.py` is `desktop/core/src/proxy.rs`; the stream code is `desktop/core/src/stream.rs`; `preferences.py` is `prefs.rs`; `popout.py`, `discord_presence.py` and the media keys are `popout.rs`, `discord.rs` and `media.rs` in `desktop/app/src`; `updates.py` is `updates.rs`; `dispatch_event` is `events::dispatch`. The YouTube behaviour each note describes is the same. Where the port differs, the Rust notes at the top of this section say so.
+Most of what follows was learned on the Python build and carried into the port, so it names Python files, which are at tag `v1.0.2`. The Rust homes: `music_api.py` and `app/features/music/` are `desktop/core/src/methods/` and `yt/parse/`; `app/contract/cache.py` is `desktop/core/src/cache.rs` (a version number per family instead of a shape hash); `app/util/audio_proxy.py` is `desktop/core/src/proxy.rs`; the stream code is `desktop/core/src/stream.rs`; `preferences.py` is `prefs.rs`; `popout.py`, `discord_presence.py` and the media keys are `popout.rs`, `discord.rs` and `media.rs` in `desktop/app/src`; `updates.py` is `updates.rs`; `app/version.py` is `version` in `desktop/Cargo.toml`; `app/main.py` is `shell.rs` and `bridge.rs`; `cli.py` is `desktop\devctl.ps1`; `dispatch_event` is `events::dispatch`. The YouTube behaviour each note describes is the same. Where the port differs, the Rust notes at the top of this section say so.
 
 ### What the Rust port learned
 
@@ -411,4 +411,4 @@ Run the `unslop` skill (id `unslop`, installed in the global skills source) over
 - Don't ask a question a command could answer, or stop to ask at a two-way door. See **Two-way doors swing freely**.
 - Don't kill a process you found by name or path. See **The ways to hurt yourself here**.
 - Don't run `pnpm build` alone to produce a release. Use `.\desktop\build.ps1` (it sets `--base ./` and embeds the page).
-- Don't read, print, or commit `browser.json` (in the data dir, or `app/browser.json` for the Python build). It holds the signed-in session.
+- Don't read, print, or commit `browser.json` (in the data dir, or `app/browser.json` left over from the Python build). It holds the signed-in session.

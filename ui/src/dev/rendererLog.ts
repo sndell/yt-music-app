@@ -1,8 +1,7 @@
 /**
- * Forward renderer console output and errors to the Python process.
+ * Forward renderer console output and errors to the Rust process.
  *
- * In dev the page talks to Python through `window.pywebview.api`. Sending what
- * the console prints means an agent can read page errors through the dev
+ * Sending what the console prints means an agent can read page errors through the dev
  * control server instead of watching the window. Never throws and never awaits,
  * so a failed report cannot break the app.
  */

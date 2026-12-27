@@ -3,7 +3,7 @@ import { PyBridge } from "@/lib/api";
 import type { PopoutPrefs } from "@/lib/api/types";
 
 /**
- * The always-on-top player's state, kept in Python's preferences.json.
+ * The always-on-top player's state, kept in the Rust side's preferences.json.
  *
  * A module-cache singleton instead of a React context: the player bar needs
  * `open` and Settings does not write popout state any more — the button in the
@@ -43,7 +43,7 @@ export const usePopout = () => {
         if (result.success) publish(result.data);
       });
     }
-    // The popout can be closed from its own corner or Alt+F4, which Python sees
+    // The popout can be closed from its own corner or Alt+F4, which Rust sees
     // and this window does not. Re-reading on focus keeps the player bar's
     // button honest without polling.
     const refresh = () => {

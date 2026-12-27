@@ -7,7 +7,7 @@ import { inTauri } from "@/lib/api/transport";
  * player) and session facts (Settings, the sidebar) through the same hook, so
  * each reader subscribes here instead of overwriting the others.
  *
- * pywebview calls `window.pythonEvent` directly; the Tauri shell emits an
+ * The hook keeps its name from the Python build. The Tauri shell emits an
  * `app-event` to the main window, which is fed into the same hook.
  */
 type Handler = (payload?: unknown) => void;
@@ -21,7 +21,7 @@ window.pythonEvent = (action: string, payload?: unknown) => {
 };
 
 if (inTauri) {
-  // Python sent no payload as `undefined`; JSON carries it as null.
+  // JSON carries a missing payload as null; the handlers expect `undefined`.
   void listen<{ action: string; payload?: unknown }>("app-event", ({ payload }) => {
     window.pythonEvent?.(payload.action, payload.payload ?? undefined);
   });

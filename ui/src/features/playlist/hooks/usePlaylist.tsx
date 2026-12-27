@@ -213,7 +213,7 @@ export const PlaylistProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const fetchRecommendedPlaylists = useCallback(async () => {
-    // The ranked ids are cheap for Python (reads a local stats file); mapping
+    // The ranked ids are cheap for Rust (reads a local stats file); mapping
     // them onto the playlist list the frontend already holds avoids another
     // YouTube library request on every flyout open.
     setRecommendedPending(true);

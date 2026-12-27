@@ -13,7 +13,7 @@ export type MoodCategoriesData = {
 /**
  * The Moods & genres sections.
  *
- * Python caches the payload for a week and marks a cached one `fromCache`, so
+ * Rust caches the payload for a week and marks a cached one `fromCache`, so
  * the page paints from disk first and swaps in a fresh read behind it.
  */
 export const useMoodCategories = (): MoodCategoriesData => {

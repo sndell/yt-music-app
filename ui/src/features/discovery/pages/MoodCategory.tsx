@@ -7,7 +7,7 @@ import { useMoodPlaylists } from "../hooks/useMoodPlaylists";
 /**
  * `decodeURIComponent` for the tile's percent-encoded token. wouter's own
  * `decodeURI` leaves reserved escapes (a `+`, `=`, or `/` in a params token)
- * encoded, so without this the token reaches Python wrong. A hand-edited hash
+ * encoded, so without this the token reaches Rust wrong. A hand-edited hash
  * with a malformed escape falls back to the raw value instead of throwing.
  */
 const decodeParam = (value: string) => {

@@ -782,7 +782,7 @@ export const Player = () => {
     scheduleSessionSave();
   }, [isPlaying, playAudio]);
 
-  // Volume is saved by Python: the packaged page's localhost port changes per launch, so localStorage would not stick.
+  // Volume is saved by Rust, in preferences.json with the other settings.
   const volumeLoadedRef = useRef(false);
   useEffect(() => {
     let cancelled = false;

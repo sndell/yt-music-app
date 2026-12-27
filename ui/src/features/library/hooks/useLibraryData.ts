@@ -43,7 +43,7 @@ export type LibraryData = {
 
 /**
  * Per-category library data, fetched only when a view asks for it and kept for
- * the life of the page. Python's disk cache paints first and refreshes in the
+ * the life of the page. The Rust disk cache paints first and refreshes in the
  * background, so switching chips back and forth costs nothing.
  */
 export const useLibraryData = (): LibraryData => {

@@ -10,7 +10,7 @@ export type ChartsData = {
 };
 
 /**
- * One country's charts, keyed by the country code the route carries. Python
+ * One country's charts, keyed by the country code the route carries. Rust
  * caches each country for a day, so a second open paints from disk and
  * refreshes behind it.
  */

@@ -699,10 +699,10 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
 
   /**
    * The true-random order for a list: `openerId` first, then every other
-   * playable track permuted by Python's `SystemRandom` (OS CSPRNG). ``null``
+   * playable track permuted by Rust's `OsRng` (OS CSPRNG). ``null``
    * when the shuffle call fails or the opener is not in the list.
    *
-   * Rows are matched back by id in the order Python returns them, so a playlist
+   * Rows are matched back by id in the order Rust returns them, so a playlist
    * that holds the same song twice keeps both rows instead of folding them into
    * one.
    */
@@ -776,7 +776,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
    * Start a list in a true-random order.
    *
    * The opener is drawn from the browser CSPRNG and plays right away, then the
-   * rest is permuted by Python's `SystemRandom` (OS CSPRNG) and swapped into the
+   * rest is permuted by Rust's `OsRng` (OS CSPRNG) and swapped into the
    * queue while that first song plays. Drawing the opener first and shuffling the
    * remainder is still a uniform permutation of the whole list, and it starts
    * the audio without waiting on the shuffle round trip. The list is already in

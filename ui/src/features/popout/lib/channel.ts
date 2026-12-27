@@ -1,7 +1,7 @@
 /** Messages between the window that owns the player and the popout.
  *
- * Both windows are same-origin (the Vite origin in dev, the one packaged UI
- * server otherwise), so a BroadcastChannel carries them with no Python round
+ * Both windows are same-origin (the Vite origin in dev, the embedded
+ * asset protocol otherwise), so a BroadcastChannel carries them with no Rust round
  * trip. The main window stays the only writer: it publishes a snapshot when the
  * song or queue changes and a small tick while the audio plays, and the popout
  * answers with commands the main window runs through its real handlers. That
