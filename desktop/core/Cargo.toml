@@ -34,3 +34,6 @@ axum = { version = "0.8", default-features = false, features = ["tokio", "http1"
 futures-util = "0.3"
 bytes = "1"
 simplelog = "0.12"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

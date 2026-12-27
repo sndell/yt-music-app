@@ -24,8 +24,7 @@ const PRIVACY: [&str; 3] = ["PUBLIC", "PRIVATE", "UNLISTED"];
 
 pub async fn get_playlists(c: &Arc<Core>, force: bool) -> Result<Value> {
     c.cached(&LIBRARY_PLAYLISTS, "all", force, || async {
-        session::require(c).await?;
-        let first = c.client.browse("FEmusic_liked_playlists", None).await?;
+        let first = session::browse(c, "FEmusic_liked_playlists").await?;
         let (mut playlists, mut token) = parse::library_page(&first);
         let mut seen = HashSet::new();
         while let Some(t) = token.filter(|t| seen.insert(t.clone())) {
@@ -58,7 +57,7 @@ fn browse_id(id: &str) -> String {
 
 /// The header and first page as the page's `PlaylistDetails`, minus the color.
 async fn read_first(c: &Arc<Core>, id: &str) -> Result<(Value, Option<String>, bool)> {
-    let response = c.client.browse(&browse_id(id), None).await?;
+    let response = session::browse(c, &browse_id(id)).await?;
     // A playlist created moments ago answers with a stub page and no header
     // until YouTube has prepared it (15 s to minutes).
     let header = parse::header(&response, id)
@@ -107,7 +106,6 @@ async fn read_whole(c: &Arc<Core>, id: &str) -> Result<Value> {
 
 pub async fn get_playlist_items(c: &Arc<Core>, id: &str, force: bool) -> Result<Value> {
     c.cached(&PLAYLIST, id, force, || async {
-        session::require(c).await?;
         let (payload, token, _) = read_first(c, id).await?;
         log::info!(
             "Playlist '{}' fetched (tracks: {}, more: {})",
@@ -149,7 +147,6 @@ pub async fn get_playlist_all_tracks(c: &Arc<Core>, id: &str) -> Result<Value> {
     if id.is_empty() {
         bail!("A playlist id is required");
     }
-    session::require(c).await?;
     let mut payload = read_whole(c, id).await?;
     let tracks = payload["tracks"].take();
     log::info!("Playlist '{id}' read whole (tracks: {})", tracks.as_array().map_or(0, Vec::len));
@@ -170,7 +167,6 @@ pub async fn get_playlist_shuffle_tracks(c: &Arc<Core>, id: &str) -> Result<Valu
             }
         }
     }
-    session::require(c).await?;
     let payload = with_color(c, read_whole(c, id).await?).await;
     c.store.write(&PLAYLIST, id, &payload);
     log::info!("Playlist '{id}' read whole for shuffle (tracks: {})", payload["tracks"].as_array().map_or(0, Vec::len));

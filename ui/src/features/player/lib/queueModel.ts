@@ -139,7 +139,8 @@ export const restoreUpcoming = (played: WatchTrack[], upcoming: WatchTrack[], sn
   return [...played, ...restored, ...appended];
 };
 
-export type LoadResult = "added" | "empty" | "stale";
+/** `failed` is a request that did not come back, which is not the end of a list. */
+export type LoadResult = "added" | "empty" | "stale" | "failed";
 
 export const rememberVideoIds = (known: Set<string>, tracks: readonly WatchTrack[]) => {
   for (const track of tracks) {

@@ -129,7 +129,7 @@ export const Home = () => {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="scrollbar flex-1 overflow-y-auto p-4 sm:p-6">
-        {error && <div className="mb-3 text-sm text-red-400">{error}</div>}
+        {error && hasContent && <div className="mb-3 text-sm text-red-400">{error}</div>}
 
         {shelves === null && (
           <div className="flex flex-col gap-10" role="status" aria-label="Loading home">
@@ -151,9 +151,9 @@ export const Home = () => {
           </div>
         )}
 
-        {shelves !== null && shelves.length === 0 && !error && (
+        {shelves !== null && shelves.length === 0 && (
           <div className="py-8 text-sm text-primary-dark">
-            Sign in from Settings.{" "}
+            {error ?? "Sign in from Settings."}{" "}
             <button type="button" onClick={() => void load({ force: true })} className="cursor-pointer text-primary hover:underline">
               Reload
             </button>

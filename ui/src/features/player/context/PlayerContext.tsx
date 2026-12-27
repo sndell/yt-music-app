@@ -1,5 +1,6 @@
 import { PyBridge, type LikeStatus, type SavedSession, type Track, type WatchTrack, type WatchTunerChip } from "@/lib/api";
 import { loadSettings } from "@/lib/settings";
+import { useToast } from "@/components/ui/Toast";
 import { playhead } from "../lib/playhead";
 import { scheduleSessionSave, saveSessionNow, setPendingResume, setSessionSnapshot } from "../lib/resume";
 import { moveItem } from "@/lib/orderMap";
@@ -34,6 +35,7 @@ const PlayerContext = createContext<PlayerContextType | null>(null);
 /** Lyrics for one song, resolved by its video id. */
 
 export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
+  const { showToast } = useToast();
   const [currentSong, setCurrentSong] = useState<Track | null>(null);
   const [queue, setQueue] = useState<WatchTrack[]>([]);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -80,6 +82,15 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
   const playGenerationRef = useRef(0);
   const fillPromiseRef = useRef<Promise<boolean> | null>(null);
   const freshLoadRef = useRef<Promise<unknown> | null>(null);
+  // A song's queue that failed to load. The next fill asks for it again, so one
+  // dropped request does not swap the rest of a playlist for a radio.
+  const failedLoadRef = useRef<{
+    generation: number;
+    videoId: string;
+    playlistId: string | undefined;
+    radio: boolean;
+    apiShuffle: boolean;
+  } | null>(null);
   // Video ids already returned for this session. Extend uses this so those
   // tracks are not appended again.
   const knownVideoIdsRef = useRef<Set<string>>(new Set());
@@ -129,7 +140,12 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         const result = await PyBridge.getWatchPlaylist(videoId, playlistId, radio, apiShuffle);
         if (requestId !== requestIdRef.current || playGenerationRef.current !== generation) return "stale";
 
-        if (!result.success || !result.data || !Array.isArray(result.data.tracks)) return "empty";
+        if (!result.success) {
+          // A failed extend is retried by the next fill, before the queue runs out.
+          if (!extend) showToast(result.error.message || "Could not load the queue", "error");
+          return "failed";
+        }
+        if (!result.data || !Array.isArray(result.data.tracks)) return "empty";
 
         // The Related tab's id and the song it describes come from this same
         // response; a queue that did not start from a song has neither.
@@ -207,7 +223,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         if (requestId === requestIdRef.current) setQueueLoading(false);
       }
     },
-    []
+    [showToast]
   );
 
   const getWatchPlaylist = useCallback(
@@ -263,7 +279,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       const load = loadWatchPlaylist(videoId, playlistId, radio, apiShuffle, false, true, generation);
       freshLoadRef.current = load;
       try {
-        await load;
+        if ((await load) === "failed") failedLoadRef.current = { generation, videoId, playlistId, radio, apiShuffle };
       } finally {
         if (freshLoadRef.current === load) freshLoadRef.current = null;
       }
@@ -273,13 +289,18 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
 
   // A tuner change only swaps what is still ahead. Played tracks and the
   // current song stay where they are, like the real queue tuner.
-  const refreshUpcoming = useCallback(async (videoId: string, playlistId: string, generation: number) => {
+  // False when the read failed, so the caller can put the old tuner back.
+  const refreshUpcoming = useCallback(async (videoId: string, playlistId: string, generation: number): Promise<boolean> => {
     const requestId = ++requestIdRef.current;
     setQueueLoading(true);
     try {
       const result = await PyBridge.getWatchPlaylist(videoId, playlistId, false, false);
-      if (requestId !== requestIdRef.current || playGenerationRef.current !== generation) return;
-      if (!result.success || !result.data || !Array.isArray(result.data.tracks)) return;
+      if (requestId !== requestIdRef.current || playGenerationRef.current !== generation) return true;
+      if (!result.success) {
+        showToast(result.error.message || "Could not load the queue", "error");
+        return false;
+      }
+      if (!result.data || !Array.isArray(result.data.tracks)) return false;
 
       const incoming = result.data.tracks.filter((track) => track.videoId);
       const current = queueRef.current;
@@ -297,16 +318,24 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       playlistExhaustedRef.current = false;
       radioStartedRef.current = false;
       setQueueRevision((revision) => revision + 1);
+      return true;
     } finally {
       if (requestId === requestIdRef.current) setQueueLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   const selectQueueTuner = useCallback(
     (chip: WatchTunerChip) => {
       const song = currentSongRef.current;
       if (!song?.videoId || !chip.playlistId) return;
       if (queueTunerRef.current === chip.id) return;
+      const previous = {
+        tuner: queueTunerRef.current,
+        source: sourcePlaylistIdRef.current,
+        watch: watchPlaylistIdRef.current,
+        upcoming: normalUpcomingRef.current,
+        known: knownVideoIdsRef.current,
+      };
       queueTunerRef.current = chip.id;
       setQueueTuner(chip.id);
       playGenerationRef.current += 1;
@@ -318,7 +347,15 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       watchPlaylistIdRef.current = null;
       knownVideoIdsRef.current = new Set([song.videoId]);
       const generation = playGenerationRef.current;
-      void refreshUpcoming(song.videoId, chip.playlistId, generation);
+      void refreshUpcoming(song.videoId, chip.playlistId, generation).then((ok) => {
+        if (ok || playGenerationRef.current !== generation) return;
+        queueTunerRef.current = previous.tuner;
+        setQueueTuner(previous.tuner);
+        sourcePlaylistIdRef.current = previous.source;
+        watchPlaylistIdRef.current = previous.watch;
+        normalUpcomingRef.current = previous.upcoming;
+        knownVideoIdsRef.current = previous.known;
+      });
     },
     [refreshUpcoming]
   );
@@ -341,6 +378,27 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       if (playGenerationRef.current !== generation) return false;
       if (hasUpcoming()) return true;
 
+      const failed = failedLoadRef.current;
+      failedLoadRef.current = null;
+      // Only while the queue is still just that song: this load replaces it.
+      if (failed?.generation === generation && failed.videoId === videoId && queueRef.current.length <= 1) {
+        const outcome = await loadWatchPlaylist(
+          videoId,
+          failed.playlistId,
+          failed.radio,
+          failed.apiShuffle,
+          false,
+          false,
+          generation
+        );
+        if (outcome === "stale" || playGenerationRef.current !== generation) return false;
+        if (outcome === "failed") {
+          failedLoadRef.current = failed;
+          return false;
+        }
+        if (hasUpcoming()) return true;
+      }
+
       if (!playlistExhaustedRef.current && watchPlaylistIdRef.current) {
         const outcome = await loadWatchPlaylist(
           videoId,
@@ -353,6 +411,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         );
         if (outcome === "stale" || playGenerationRef.current !== generation) return false;
         if (outcome === "added" || hasUpcoming()) return true;
+        if (outcome === "failed") return false;
         playlistExhaustedRef.current = true;
       } else if (!playlistExhaustedRef.current) {
         playlistExhaustedRef.current = true;
@@ -370,6 +429,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
           generation
         );
         if (outcome === "stale" || playGenerationRef.current !== generation) return false;
+        if (outcome === "failed") return hasUpcoming();
         radioStartedRef.current = true;
         if (outcome === "added" || hasUpcoming()) return true;
       }
@@ -588,6 +648,13 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         setShuffleOn(true);
       }
 
+      const previous = {
+        queue: queueRef.current,
+        index: currentQueueIndexRef.current,
+        source: sourcePlaylistIdRef.current,
+        watch: watchPlaylistIdRef.current,
+        known: knownVideoIdsRef.current,
+      };
       playGenerationRef.current += 1;
       playlistExhaustedRef.current = false;
       radioStartedRef.current = false;
@@ -609,12 +676,24 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       const generation = playGenerationRef.current;
       const load = loadWatchPlaylist("", playlistId, mode === "mix", mode === "shuffle", false, true, generation);
       freshLoadRef.current = load;
+      let outcome: LoadResult;
       try {
-        await load;
+        outcome = await load;
       } finally {
         if (freshLoadRef.current === load) freshLoadRef.current = null;
       }
       if (playGenerationRef.current !== generation) return;
+      if (outcome === "failed") {
+        // The old song is still playing, so its queue goes back under it.
+        queueRef.current = previous.queue;
+        currentQueueIndexRef.current = previous.index;
+        sourcePlaylistIdRef.current = previous.source;
+        watchPlaylistIdRef.current = previous.watch;
+        knownVideoIdsRef.current = previous.known;
+        setQueue(previous.queue);
+        setQueueIndex(previous.index);
+        return;
+      }
 
       const first = queueRef.current[0];
       if (!first?.videoId) return;
@@ -642,7 +721,11 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
     // Queueing needs every track, so read the whole playlist instead of the
     // pages the view happens to have loaded.
     const result = await PyBridge.getPlaylistAllTracks(playlistId);
-    if (!result.success || !Array.isArray(result.data?.tracks)) return;
+    if (!result.success) {
+      showToast(result.error.message || "Could not add the playlist to the queue", "error");
+      return;
+    }
+    if (!Array.isArray(result.data?.tracks)) return;
     const tracks = result.data.tracks.filter((track) => track.videoId && track.isAvailable).map(trackToWatchTrack);
     if (tracks.length === 0) return;
 
@@ -659,7 +742,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
       normalUpcomingRef.current =
         position === "next" ? [...tracks, ...normalUpcomingRef.current] : [...normalUpcomingRef.current, ...tracks];
     }
-  }, []);
+  }, [showToast]);
 
   const playTracks = useCallback((tracks: Track[], preserveOrder = false) => {
     const playable = tracks.filter((track) => track.videoId && track.isAvailable);
@@ -876,7 +959,11 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
 
         const result = first.kind === "whole" ? first.result : await whole;
         if (superseded(generation)) return;
-        const playable = playableOf(result.success ? result.data?.tracks : []);
+        if (!result.success) {
+          showToast(result.error.message || "Could not shuffle the playlist", "error");
+          return;
+        }
+        const playable = playableOf(result.data?.tracks);
         if (playable.length === 0) return;
 
         const opener = playable[secureRandomIndex(playable.length)];
@@ -887,7 +974,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         if (shuffleRequestRef.current === request) setShufflePending(false);
       }
     },
-    [shuffledOrder, startShuffledQueue],
+    [showToast, shuffledOrder, startShuffledQueue],
   );
 
   const reorderQueue = useCallback((from: number, to: number) => {
@@ -948,8 +1035,9 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
             }
             currentQueueIndexRef.current = existingIndex;
             setQueueIndex(existingIndex);
-            if (existingIndex === queue.length - 1) void fillQueue();
           }
+          // Also on the row already playing, so a queue that failed can be asked for again.
+          if (existingIndex === queueRef.current.length - 1) void fillQueue();
           currentSongRef.current = track;
           setCurrentSong(track);
           return;

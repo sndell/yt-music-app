@@ -124,7 +124,7 @@ const artistCard = (artist: LibraryArtist, index: number) => (
 
 export const Library = () => {
   const [view, setView] = useState<LibraryView>("playlists");
-  const { playlists, isLoading: playlistsLoading } = usePlaylist();
+  const { playlists, isLoading: playlistsLoading, error: playlistsError, fetchPlaylists } = usePlaylist();
   const { playPlaylist, playTracks, trueShuffle, currentSong } = usePlayer();
   const {
     songs,
@@ -161,7 +161,12 @@ export const Library = () => {
   const renderPlaylists = (limit?: number) => {
     if (playlistsLoading && playlists.length === 0) return <Loading label="Loading playlists" shape="cards" />;
     if (playlists.length === 0) {
-      return <Empty message="Playlists you create or save will show up here." onReload={reload} />;
+      return (
+        <Empty
+          message={playlistsError ?? "Playlists you create or save will show up here."}
+          onReload={() => void fetchPlaylists(true)}
+        />
+      );
     }
     return <Grid>{(limit ? playlists.slice(0, limit) : playlists).map(playlistCard)}</Grid>;
   };

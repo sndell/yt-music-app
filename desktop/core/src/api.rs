@@ -15,6 +15,11 @@ use parking_lot::RwLock;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
+
+/// A call still running after this is logged. Only a playlist or library of
+/// many thousand songs should ever reach it.
+const SLOW_CALL: Duration = Duration::from_secs(30);
 
 pub type Refresher = Arc<dyn Fn() -> BoxFuture<'static, Result<Auth>> + Send + Sync>;
 
@@ -78,7 +83,15 @@ impl Core {
                 other => other,
             })
             .collect();
-        let mut value = self.dispatch(method, args).await?;
+        let mut work = std::pin::pin!(self.dispatch(method, args));
+        let answer = match tokio::time::timeout(SLOW_CALL, &mut work).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                log::warn!("{method} is still running after {} s", SLOW_CALL.as_secs());
+                work.await
+            }
+        };
+        let mut value = answer.inspect_err(|e| log::warn!("{method} failed: {e:#}"))?;
         self.proxy.localize_images(&mut value);
         Ok(value)
     }

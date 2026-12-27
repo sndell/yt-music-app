@@ -20,7 +20,7 @@ const ARTISTS_LIMIT: usize = 2000;
 /// parsed while that request is in flight.
 async fn read_all(c: &Arc<Core>, browse_id: &str, renderer: &str, limit: usize, parse_rows: fn(&[Value]) -> Vec<Value>) -> Result<Vec<Value>> {
     let started = Instant::now();
-    let first = c.client.browse(browse_id, None).await?;
+    let first = session::browse(c, browse_id).await?;
     let Some(list) = parse::library_list(&first, renderer) else { return Ok(Vec::new()) };
 
     let fetch = |token: String| {
@@ -54,7 +54,6 @@ async fn read_all(c: &Arc<Core>, browse_id: &str, renderer: &str, limit: usize, 
 #[allow(clippy::too_many_arguments)]
 async fn cached_list(c: &Arc<Core>, family: &Family, key: &str, force: bool, browse_id: &str, renderer: &str, limit: usize, parse_rows: fn(&[Value]) -> Vec<Value>) -> Result<Value> {
     c.cached(family, "all", force, || async {
-        session::require(c).await?;
         let rows = read_all(c, browse_id, renderer, limit, parse_rows).await?;
         Ok(json!({ key: rows }))
     })
@@ -76,7 +75,6 @@ pub async fn artists(c: &Arc<Core>, force: bool) -> Result<Value> {
 /// Not cached: every play appends to the history, so a stored page would
 /// leave out the song the user just heard.
 pub async fn history(c: &Arc<Core>) -> Result<Value> {
-    session::require(c).await?;
-    let response = c.client.browse("FEmusic_history", None).await.context("Could not read your history.")?;
+    let response = session::browse(c, "FEmusic_history").await.context("Could not read your history.")?;
     Ok(json!({ "songs": parse::history(&response)? }))
 }

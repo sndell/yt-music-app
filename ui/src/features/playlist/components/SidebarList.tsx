@@ -281,7 +281,7 @@ export const SidebarList = () => {
               onClick={() => void fetchPlaylists(true)}
               title="Reload"
               aria-label="Reload"
-              className="mt-1 hidden cursor-pointer text-primary max-lg:block"
+              className="mt-1 block cursor-pointer text-primary"
             >
               <span className="icon-[solar--refresh-linear] text-lg" />
             </button>

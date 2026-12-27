@@ -28,8 +28,9 @@ onPythonEvent("sessionExpired", () => {
   window.dispatchEvent(new Event("ytmusic-auth-changed"));
 });
 
-// A sign-in, a silent refresh or a sign-out finished: every page that reads
-// the account reloads against the new state.
+// A sign-in or a sign-out finished, or a sign-in reported expired works again:
+// every page that reads the account reloads against the new state. A routine
+// silent refresh sends nothing: the reads that waited for it carry on.
 onPythonEvent("sessionChanged", () => {
   window.dispatchEvent(new Event("ytmusic-auth-changed"));
 });

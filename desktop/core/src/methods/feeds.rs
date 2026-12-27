@@ -33,7 +33,7 @@ fn nothing_as(result: Result<Value>, empty: Value) -> Result<Value> {
 }
 
 async fn home_sections(c: &Arc<Core>) -> Result<Vec<Value>> {
-    let first = c.client.browse("FEmusic_home", None).await?;
+    let first = session::browse(c, "FEmusic_home").await?;
     let list = home::section_list(&first);
     let mut sections = home::mixed_content(arr(list.and_then(|l| l.get("contents"))));
     let mut token = list.and_then(|l| str_of(nav!(l, "continuations", 0, "nextContinuationData", "continuation")));
@@ -56,7 +56,6 @@ pub async fn get_home(c: &Arc<Core>, force: bool) -> Result<Value> {
     let empty = json!({ "shelves": [] });
     let result = c
         .cached(&HOME, "feed", force, || async {
-            session::require(c).await?;
             let shelves = home::shelves(&home_sections(c).await?);
             if shelves.is_empty() {
                 log::warn!("Home feed had no shelf this app can show");

@@ -66,6 +66,15 @@ const PlaylistTracksLoading = ({ summary }: { summary: PlaylistSummary }) => {
   );
 };
 
+const PlaylistLoadFailed = ({ message, onReload }: { message: string; onReload: () => void }) => (
+  <p role="alert" className="flex-1 p-6 text-sm text-primary-dark">
+    {message}{" "}
+    <button type="button" onClick={onReload} className="cursor-pointer text-primary hover:underline">
+      Reload
+    </button>
+  </p>
+);
+
 export const Playlist = () => {
   const { id } = useParams();
   const [, navigate] = useLocation();
@@ -77,6 +86,10 @@ export const Playlist = () => {
   const [playlist, setPlaylist] = useState<PlaylistDetails | null>(null);
   const [loadedId, setLoadedId] = useState(id);
   const [nextToken, setNextToken] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** Some pages never arrived, so the last row shown is not the playlist's last. */
+  const [incomplete, setIncomplete] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // Bumped by every load so a newer one cancels an older one. Two loaders
   // appending to the same list would duplicate rows.
   const loadSeqRef = useRef(0);
@@ -92,6 +105,8 @@ export const Playlist = () => {
     setLoadedId(id);
     setPlaylist(null);
     setNextToken(null);
+    setLoadError(null);
+    setIncomplete(false);
     setIsScrolled(false);
   }
 
@@ -136,7 +151,13 @@ export const Playlist = () => {
 
     void (async () => {
       const first = await PyBridge.getPlaylistItems(id, false);
-      if (!isCurrent() || !first.success || !Array.isArray(first.data.tracks) || !first.data.title) return;
+      if (!isCurrent()) return;
+      if (!first.success || !Array.isArray(first.data.tracks) || !first.data.title) {
+        setLoadError((!first.success && first.error.message) || "Could not load this playlist.");
+        return;
+      }
+      setLoadError(null);
+      setIncomplete(false);
 
       if (first.data.fromCache) {
         // Paint everything already cached, then swap in one fresh read. A
@@ -147,6 +168,7 @@ export const Playlist = () => {
         const fresh = await readWhole(id, isCurrent);
         if (!isCurrent()) return;
         if (fresh?.complete) setPlaylist(withRatings(fresh.data, ratingsRef.current));
+        else setIncomplete(Boolean(first.data.nextToken));
         setNextToken(null);
         return;
       }
@@ -161,7 +183,10 @@ export const Playlist = () => {
         seen.add(token);
         const page = await PyBridge.getPlaylistPage(id, token);
         if (!isCurrent()) return;
-        if (!page.success || page.data.tracks.length === 0) break;
+        if (!page.success || page.data.tracks.length === 0) {
+          setIncomplete(!page.success);
+          break;
+        }
         setPlaylist((current) =>
           current
             ? withRatings({ ...current, tracks: [...current.tracks, ...page.data.tracks] }, ratingsRef.current)
@@ -177,7 +202,15 @@ export const Playlist = () => {
       // A later load or a route change supersedes this one.
       loadSeqRef.current += 1;
     };
-  }, [id, readWhole]);
+  }, [id, readWhole, attempt]);
+
+  // A sign-in that works again is worth another try, but only for a page that failed.
+  useEffect(() => {
+    if (!loadError) return;
+    const retry = () => setAttempt((current) => current + 1);
+    window.addEventListener("ytmusic-auth-changed", retry);
+    return () => window.removeEventListener("ytmusic-auth-changed", retry);
+  }, [loadError]);
 
   // A rename, visibility change, or added song from the sidebar should refresh
   // the playlist view when it is showing that playlist. Header-only edits land
@@ -196,7 +229,10 @@ export const Playlist = () => {
       const isCurrent = () => loadSeqRef.current === seq;
       void readWhole(id, isCurrent).then((fresh) => {
         if (!isCurrent()) return;
-        if (fresh?.complete) setPlaylist(withRatings(fresh.data, ratingsRef.current));
+        if (fresh?.complete) {
+          setPlaylist(withRatings(fresh.data, ratingsRef.current));
+          setIncomplete(false);
+        }
         setNextToken(null);
       });
     };
@@ -231,7 +267,14 @@ export const Playlist = () => {
     setIsScrolled(container.scrollTop > headerHeight * 0.75);
   };
 
+  const reload = () => {
+    setLoadError(null);
+    setAttempt((current) => current + 1);
+  };
+
   if (!playlist?.title) {
+    if (loadError) return <PlaylistLoadFailed message={loadError} onReload={reload} />;
+
     const summary = playlists.find((item) => item.playlistId === id);
     if (summary?.title) return <PlaylistTracksLoading summary={summary} />;
 
@@ -392,11 +435,20 @@ export const Playlist = () => {
         />
 
         {reorderError && <p className="px-6 pt-4 text-sm text-red-400">{reorderError}</p>}
+        {incomplete && (
+          <p role="alert" className="px-6 pt-4 text-sm text-primary-dark">
+            Could not load the rest of this playlist.{" "}
+            <button type="button" onClick={reload} className="cursor-pointer text-primary hover:underline">
+              Reload
+            </button>
+          </p>
+        )}
         <PlaylistTrackList
           tracks={playlist.tracks}
           gradient={trackWash}
           playlistId={id}
-          onReorder={reorderTrack}
+          // A drop on the last loaded row would move the song to the real end.
+          onReorder={incomplete ? undefined : reorderTrack}
           removable={removable}
           onRemoveTracks={(tracks) => setRemoving(tracks)}
           filterable

@@ -23,6 +23,7 @@ type Flight = Shared<BoxFuture<'static, std::result::Result<Arc<Value>, Arc<Stri
 
 pub struct Client {
     http: reqwest::Client,
+    base: RwLock<String>,
     auth: RwLock<Option<Auth>>,
     visitor: RwLock<Option<String>>,
     js_url: RwLock<Option<String>>,
@@ -52,6 +53,7 @@ impl Client {
         let visitor = auth.as_ref().and_then(|a| a.visitor_id.clone());
         Arc::new(Self {
             http,
+            base: RwLock::new(BASE.into()),
             auth: RwLock::new(auth),
             visitor: RwLock::new(visitor),
             js_url: RwLock::new(None),
@@ -64,6 +66,12 @@ impl Client {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// Send InnerTube requests somewhere else, so a test can play YouTube.
+    #[doc(hidden)]
+    pub fn set_base(&self, base: String) {
+        *self.base.write() = base;
     }
 
     pub fn auth(&self) -> Option<Auth> {
@@ -159,7 +167,7 @@ impl Client {
         if let Some(map) = body.as_object_mut() {
             map.entry("context").or_insert(context);
         }
-        let url = format!("{BASE}{endpoint}?alt=json&prettyPrint=false&key={API_KEY}");
+        let url = format!("{}{endpoint}?alt=json&prettyPrint=false&key={API_KEY}", self.base.read());
         let mut request = self
             .http
             .post(&url)
